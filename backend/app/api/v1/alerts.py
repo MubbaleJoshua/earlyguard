@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, get_optional_user, record_audit, require_permissions
+from app.core.localization import ALERT_PHRASES_BY_LANG
 from app.core.security import utcnow
 from app.integrations.notifications.hub import notification_hub
 from app.models import AlertAcknowledgement, AlertTemplate, EmergencyAlert, User
@@ -16,15 +17,19 @@ router = APIRouter(prefix="/alerts", tags=["Alerts & Notifications"])
 
 def _serialize_alert(a: EmergencyAlert, lang: str = "en", acked: bool = False) -> dict:
     tr = (a.translations or {}).get(lang, {})
+    phrases = ALERT_PHRASES_BY_LANG.get(lang, {}) if lang != "en" else {}
+    cat_key = a.category if a.category in ("flood", "landslide", "road_safety") else "flood"
+    fallback_title = phrases.get(cat_key)
+    fallback_inst = phrases.get("action_flood") if cat_key == "flood" else None
     return {
         "id": a.id,
         "district_id": a.district_id,
         "issuing_authority": a.issuing_authority,
         "category": a.category,
         "risk_level": a.risk_level,
-        "title": tr.get("title") or a.title,
+        "title": tr.get("title") or (f"{fallback_title} — {a.title}" if fallback_title else a.title),
         "message": tr.get("message") or a.message,
-        "instructions": tr.get("instructions") or a.instructions,
+        "instructions": tr.get("instructions") or fallback_inst or a.instructions,
         "translations": a.translations,
         "affected_locations": a.affected_locations,
         "channels": a.channels,

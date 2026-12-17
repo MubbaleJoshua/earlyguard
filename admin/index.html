@@ -5,53 +5,56 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0B1E38" />
   <title>EarlyGuard — Warn Early. Get Help Fast.</title>
-  <link rel="stylesheet" href="/admin-assets/styles.css?v=20261219" />
+  <link rel="stylesheet" href="/admin-assets/styles.css?v=20261220" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 </head>
 <body>
   <!-- Authentication Overlay -->
   <div class="auth-overlay" id="auth-modal">
     <div class="auth-card">
+      <div style="display:flex;justify-content:flex-end;margin-bottom:4px;">
+        <select id="auth-lang-select" class="top-select" data-i18n-title="language" title="Language" style="font-size:12px;padding:3px 6px;"></select>
+      </div>
       <div style="text-align:center;">
         <img src="/admin-assets/logo.png" alt="EarlyGuard Logo" />
         <h2 style="margin:0;">EarlyGuard</h2>
         <div class="muted" data-i18n="short_tagline">Warn Early. Get Help Fast.</div>
       </div>
       <div class="auth-tabs">
-        <button type="button" class="btn active" id="tab-btn-login" onclick="switchAuthTab('login')">Sign In</button>
-        <button type="button" class="btn" id="tab-btn-register" onclick="switchAuthTab('register')">Create Account</button>
-        <button type="button" class="btn" id="tab-btn-recover" onclick="switchAuthTab('recover')">Recover</button>
+        <button type="button" class="btn active" id="tab-btn-login" onclick="switchAuthTab('login')" data-i18n="sign_in">Sign In</button>
+        <button type="button" class="btn" id="tab-btn-register" onclick="switchAuthTab('register')" data-i18n="create_account">Create Account</button>
+        <button type="button" class="btn" id="tab-btn-recover" onclick="switchAuthTab('recover')" data-i18n="recover">Recover</button>
       </div>
 
       <form id="login-form">
-        <label>Username, Email or Phone</label>
+        <label data-i18n="username_email_phone">Username, Email or Phone</label>
         <input id="login-id" type="text" placeholder="admin@earlyguard" required autocomplete="username" />
-        <label>Password</label>
-        <input id="login-pw" type="password" placeholder="Enter password" required autocomplete="current-password" />
+        <label data-i18n="password">Password</label>
+        <input id="login-pw" type="password" data-i18n-placeholder="enter_password" placeholder="Enter password" required autocomplete="current-password" />
         <div id="login-error" style="color:var(--red);font-size:12px;margin-bottom:8px;"></div>
-        <button class="btn btn-teal btn-lg" type="submit" style="width:100%;">Sign In</button>
+        <button class="btn btn-teal btn-lg" type="submit" style="width:100%;" data-i18n="sign_in">Sign In</button>
       </form>
 
       <form id="register-form" class="hidden">
-        <label>Full Name</label>
+        <label data-i18n="full_name">Full Name</label>
         <input id="reg-name" type="text" placeholder="Kabahuma Grace" required />
         <div class="grid-2" style="gap:8px;">
-          <div><label>Username</label><input id="reg-username" type="text" placeholder="grace@earlyguard" /></div>
+          <div><label data-i18n="username">Username</label><input id="reg-username" type="text" placeholder="grace@earlyguard" /></div>
           <div>
-            <label>Role</label>
+            <label data-i18n="role">Role</label>
             <select id="reg-role">
-              <option value="community_member">Community Member</option>
-              <option value="boda_rider">Motorcycle Rider</option>
+              <option value="community_member" data-i18n="role_community_member">Community Member</option>
+              <option value="boda_rider" data-i18n="role_boda_rider">Motorcycle Rider</option>
             </select>
           </div>
         </div>
         <div class="grid-2" style="gap:8px;">
-          <div><label>Email</label><input id="reg-email" type="email" required /></div>
-          <div><label>Phone (E.164)</label><input id="reg-phone" type="text" placeholder="+256700..." required /></div>
+          <div><label data-i18n="email">Email</label><input id="reg-email" type="email" required /></div>
+          <div><label data-i18n="phone_e164">Phone (E.164)</label><input id="reg-phone" type="text" placeholder="+256700..." required /></div>
         </div>
         <div class="grid-2" style="gap:8px;">
           <div>
-            <label>District</label>
+            <label data-i18n="district">District</label>
             <select id="reg-district">
               <option value="UG-KSE">Kasese District</option>
               <option value="UG-FPT">Fort Portal City</option>
@@ -59,7 +62,7 @@
             </select>
           </div>
           <div>
-            <label>Language</label>
+            <label data-i18n="language">Language</label>
             <select id="reg-lang">
               <option value="en">English</option>
               <option value="lg">Luganda</option>
@@ -74,33 +77,33 @@
             </select>
           </div>
         </div>
-        <label>Password (min 8 chars)</label>
+        <label data-i18n="password_min8">Password (min 8 chars)</label>
         <input id="reg-pw" type="password" minlength="8" required />
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-bottom:6px;">
           <input id="reg-privacy" type="checkbox" checked style="width:auto;margin:0;" />
-          <span>Accept Privacy Policy (DPPA 2019 aligned)</span>
+          <span data-i18n="accept_privacy">Accept Privacy Policy (DPPA 2019 aligned)</span>
         </label>
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-bottom:10px;">
           <input id="reg-loc" type="checkbox" checked style="width:auto;margin:0;" />
-          <span>Allow emergency GPS location sharing</span>
+          <span data-i18n="allow_gps">Allow emergency GPS location sharing</span>
         </label>
         <div id="reg-error" style="color:var(--red);font-size:12px;margin-bottom:8px;"></div>
-        <button class="btn btn-teal btn-lg" type="submit" style="width:100%;">Create Account</button>
+        <button class="btn btn-teal btn-lg" type="submit" style="width:100%;" data-i18n="create_account">Create Account</button>
       </form>
 
       <form id="recover-form" class="hidden">
-        <label>Email, Username or Phone</label>
+        <label data-i18n="email_username_phone">Email, Username or Phone</label>
         <input id="rec-ident" type="text" required />
-        <button type="button" class="btn btn-navy" style="width:100%;margin-bottom:8px;" onclick="requestRecoveryOtp()">Request Verification Code</button>
+        <button type="button" class="btn btn-navy" style="width:100%;margin-bottom:8px;" onclick="requestRecoveryOtp()" data-i18n="request_otp">Request Verification Code</button>
         <div id="rec-otp-info" class="muted" style="margin-bottom:8px;"></div>
         <div class="grid-2" style="gap:8px;">
-          <div><label>Phone</label><input id="rec-phone" type="text" /></div>
-          <div><label>6-Digit Code</label><input id="rec-code" type="text" maxlength="6" /></div>
+          <div><label data-i18n="phone">Phone</label><input id="rec-phone" type="text" /></div>
+          <div><label data-i18n="code_6digit">6-Digit Code</label><input id="rec-code" type="text" maxlength="6" /></div>
         </div>
-        <label>New Password</label>
+        <label data-i18n="new_password">New Password</label>
         <input id="rec-newpw" type="password" minlength="8" />
         <div id="rec-msg" style="font-size:12px;margin-bottom:8px;"></div>
-        <button class="btn btn-teal" type="submit" style="width:100%;">Reset Password</button>
+        <button class="btn btn-teal" type="submit" style="width:100%;" data-i18n="reset_password">Reset Password</button>
       </form>
     </div>
   </div>
@@ -115,14 +118,14 @@
           <h1>EarlyGuard</h1>
           <small data-i18n="short_tagline">Warn Early. Get Help Fast.</small>
         </div>
-        <button class="btn btn-sm mob-close-btn" type="button" onclick="closeMobileMenu()" aria-label="Close menu">✕</button>
+        <button class="btn btn-sm mob-close-btn" type="button" onclick="closeMobileMenu()" data-i18n-aria="close_menu" aria-label="Close menu">✕</button>
       </div>
       <nav class="nav" id="sidebar-nav"></nav>
       <div class="sidebar-foot">
-        <div id="user-name" style="font-weight:700;color:#fff;">Not signed in</div>
+        <div id="user-name" style="font-weight:700;color:#fff;" data-i18n="not_signed_in">Not signed in</div>
         <div id="user-role-tag" class="role-tag">—</div>
-        <a class="btn btn-sm btn-teal" href="/download/earlyguard.apk" style="display:flex;text-decoration:none;margin-bottom:6px;">Download Android APK</a>
-        <button class="btn btn-sm" id="logout-btn" style="width:100%;">Sign Out</button>
+        <a class="btn btn-sm btn-teal" href="/download/earlyguard.apk" style="display:flex;text-decoration:none;margin-bottom:6px;" data-i18n="download_apk">Download Android APK</a>
+        <button class="btn btn-sm" id="logout-btn" style="width:100%;" data-i18n="sign_out">Sign Out</button>
       </div>
     </aside>
 
@@ -133,32 +136,32 @@
           <span class="page-heading" id="page-title">EarlyGuard</span>
           <span class="meta-inline">
             <span class="dot dot-ok" id="conn-dot"></span>
-            <span id="conn-text">Online</span>
+            <span id="conn-text" data-i18n="online">Online</span>
             <span class="clock-sep">·</span>
             <span id="live-clock">—</span>
           </span>
         </div>
         <div class="topbar-right">
-          <input id="global-search" class="search-input" type="search" placeholder="Search ID, place, hazard…" onkeydown="if(event.key==='Enter') runGlobalSearch()" />
+          <input id="global-search" class="search-input" type="search" data-i18n-placeholder="search_placeholder" placeholder="Search ID, place, hazard…" onkeydown="if(event.key==='Enter') runGlobalSearch()" />
           <div class="notif-wrap">
-            <button class="btn btn-sm" id="notif-btn" onclick="toggleNotifDrawer()">Notifications</button>
+            <button class="btn btn-sm" id="notif-btn" onclick="toggleNotifDrawer()" data-i18n="notifications">Notifications</button>
             <span class="notif-count hidden" id="notif-badge">0</span>
           </div>
-          <select id="country-select" class="top-select" title="Country">
-            <option value="UG" selected>Uganda</option>
-            <option value="KE">Kenya</option>
-            <option value="RW">Rwanda</option>
-            <option value="TZ">Tanzania</option>
-            <option value="CD">DR Congo</option>
-            <option value="GLOBAL">Global</option>
+          <select id="country-select" class="top-select" data-i18n-title="country" title="Country">
+            <option value="UG" selected data-i18n="country_UG">Uganda</option>
+            <option value="KE" data-i18n="country_KE">Kenya</option>
+            <option value="RW" data-i18n="country_RW">Rwanda</option>
+            <option value="TZ" data-i18n="country_TZ">Tanzania</option>
+            <option value="CD" data-i18n="country_CD">DR Congo</option>
+            <option value="GLOBAL" data-i18n="country_GLOBAL">Global</option>
           </select>
-          <select id="lang-select" class="top-select" title="Language"></select>
-          <button class="btn btn-sm" id="theme-btn">Theme</button>
-          <button class="btn btn-sm btn-teal" id="sync-btn">Sync</button>
+          <select id="lang-select" class="top-select" data-i18n-title="language" title="Language"></select>
+          <button class="btn btn-sm" id="theme-btn" data-i18n="theme">Theme</button>
+          <button class="btn btn-sm btn-teal" id="sync-btn" data-i18n="sync">Sync</button>
         </div>
       </header>
 
-      <!-- Clean Dynamic Role Workspace (Zero legacy clutter!) -->
+      <!-- Clean Dynamic Role Workspace -->
       <main class="workspace" id="workspace"></main>
     </div>
   </div>
@@ -166,13 +169,13 @@
   <!-- Notification Centre Drawer -->
   <div class="notif-drawer hidden" id="notif-drawer">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-      <strong>Notifications</strong>
+      <strong data-i18n="notifications">Notifications</strong>
       <div style="display:flex;gap:5px;">
-        <button class="btn btn-sm" onclick="markAllRead()">Mark All Read</button>
-        <button class="btn btn-sm" onclick="toggleNotifDrawer()">Close</button>
+        <button class="btn btn-sm" onclick="markAllRead()" data-i18n="mark_all_read">Mark All Read</button>
+        <button class="btn btn-sm" onclick="toggleNotifDrawer()" data-i18n="close">Close</button>
       </div>
     </div>
-    <div id="notif-list" class="muted">No notifications yet.</div>
+    <div id="notif-list" class="muted" data-i18n="no_notifications">No notifications yet.</div>
   </div>
 
   <!-- Slide-Over Detail Drawer (Incidents, Alerts, Sensors, Predictions, Hospitals) -->
@@ -180,10 +183,10 @@
   <aside class="detail-drawer hidden" id="detail-drawer">
     <div class="drawer-head">
       <div>
-        <strong id="drawer-title">Details</strong>
+        <strong id="drawer-title" data-i18n="details">Details</strong>
         <div id="drawer-sub" style="font-size:11.5px;opacity:0.85;"></div>
       </div>
-      <button class="btn btn-sm" onclick="closeDetailDrawer()">Close</button>
+      <button class="btn btn-sm" onclick="closeDetailDrawer()" data-i18n="close">Close</button>
     </div>
     <div class="drawer-body" id="drawer-body"></div>
   </aside>
@@ -191,23 +194,23 @@
   <!-- SOS Accidental-Activation Protection Modal -->
   <div class="backdrop hidden" id="sos-backdrop" onclick="closeSosModal()"></div>
   <div class="modal-box hidden" id="sos-modal">
-    <h3 style="margin:0 0 6px;color:var(--red);">Confirm Emergency SOS</h3>
-    <div class="muted" style="margin-bottom:10px;">Select emergency hazard and confirm to lock GPS and alert responders.</div>
-    <label>Emergency Hazard</label>
+    <h3 style="margin:0 0 6px;color:var(--red);" data-i18n="confirm_sos_title">Confirm Emergency SOS</h3>
+    <div class="muted" style="margin-bottom:10px;" data-i18n="confirm_sos_sub">Select emergency hazard and confirm to lock GPS and alert responders.</div>
+    <label data-i18n="emergency_hazard">Emergency Hazard</label>
     <select id="modal-sos-type">
-      <option value="sos_flood">Flood Emergency</option>
-      <option value="sos_landslide">Landslide Emergency</option>
-      <option value="sos_road_crash">Motorcycle / Road Crash</option>
+      <option value="sos_flood" data-i18n="flood_emergency">Flood Emergency</option>
+      <option value="sos_landslide" data-i18n="landslide_emergency">Landslide Emergency</option>
+      <option value="sos_road_crash" data-i18n="moto_road_crash">Motorcycle / Road Crash</option>
     </select>
     <div class="grid-2" style="gap:8px;">
-      <div><label>Latitude</label><input id="modal-sos-lat" type="number" step="0.0001" value="0.1833" /></div>
-      <div><label>Longitude</label><input id="modal-sos-lng" type="number" step="0.0001" value="30.0833" /></div>
+      <div><label data-i18n="latitude">Latitude</label><input id="modal-sos-lat" type="number" step="0.0001" value="0.1833" /></div>
+      <div><label data-i18n="longitude">Longitude</label><input id="modal-sos-lng" type="number" step="0.0001" value="30.0833" /></div>
     </div>
-    <label>Landmark / Description</label>
-    <input id="modal-sos-loc" placeholder="e.g. Nyamwamba Bridge, Kasese" />
+    <label data-i18n="landmark_desc">Landmark / Description</label>
+    <input id="modal-sos-loc" data-i18n-placeholder="landmark_ph" placeholder="e.g. Nyamwamba Bridge, Kasese" />
     <div style="display:flex;gap:8px;margin-top:8px;">
-      <button type="button" class="btn" style="flex:1;" onclick="closeSosModal()">Cancel</button>
-      <button type="button" class="btn btn-red" style="flex:1.4;" onclick="confirmSosModal()">SEND SOS NOW</button>
+      <button type="button" class="btn" style="flex:1;" onclick="closeSosModal()" data-i18n="cancel">Cancel</button>
+      <button type="button" class="btn btn-red" style="flex:1.4;" onclick="confirmSosModal()" data-i18n="send_sos_now">SEND SOS NOW</button>
     </div>
   </div>
 
@@ -215,7 +218,8 @@
   <nav class="mob-bottom" id="mob-bottom"></nav>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="/admin-assets/offline_engine.js?v=20261219"></script>
-  <script src="/admin-assets/app.js?v=20261219"></script>
+  <script src="/admin-assets/offline_engine.js?v=20261220"></script>
+  <script src="/admin-assets/i18n.js?v=20261220"></script>
+  <script src="/admin-assets/app.js?v=20261220"></script>
 </body>
 </html>
