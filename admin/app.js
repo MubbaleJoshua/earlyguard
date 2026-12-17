@@ -102,6 +102,465 @@ function barRow(lbl, val, pct, band = "amber") {
   return `<div class="bar-row"><div class="bar-head"><span class="muted">${esc(lbl)}</span><span>${esc(val)}</span></div><div class="bar-bg"><div class="bar-fill" style="width:${Math.max(5, Math.min(100, Math.round(pct || 10)))}%;background:${col};"></div></div></div>`;
 }
 
+// ---------------------------------------------------------------------------
+// Reusable UI components (inline SVG only; offline-safe; no external libs)
+// Use with existing risk colors. Always pair color with a text label.
+// Missing API fields should be passed as null/undefined to render placeholders.
+// ---------------------------------------------------------------------------
+const RISK_UI = {
+  red:    { key: "red",   label: "High",     color: "#D94D4D", soft: "#FDE8E8", text: "#B91C1C" },
+  amber:  { key: "amber", label: "Moderate", color: "#D99A38", soft: "#FFF7CC", text: "#7A5B00" },
+  green:  { key: "green", label: "Low",      color: "#269B70", soft: "#DEF7EC", text: "#166534" },
+  slate:  { key: "slate", label: "Unknown",  color: "#8A9BAF", soft: "#EEF2F6", text: "#475569" },
+};
+function riskMeta(level) {
+  const s = String(level || "").toLowerCase();
+  if (!s || /unknown|na|n\/a|none|slate/.test(s)) return RISK_UI.slate;
+  const k = bandKey(s);
+  if (k === "red") return RISK_UI.red;
+  if (k === "green") return RISK_UI.green;
+  if (k === "amber") return RISK_UI.amber;
+  return RISK_UI.slate;
+}
+function statusMeta(status) {
+  const s = String(status || "").toLowerCase();
+  if (/critical|danger|high|red|failed|offline|down|emergency|overdue/.test(s)) return { ...RISK_UI.red, label: labelize(status, "High") };
+  if (/moderate|medium|amber|orange|warning|watch|degraded|pending|busy|limited|low stock|delayed|standby/.test(s)) return { ...RISK_UI.amber, label: labelize(status, "Moderate") };
+  if (/low|green|ok|good|normal|operational|available|active|verified|resolved|adequate|online|open|safe|ready/.test(s)) return { ...RISK_UI.green, label: labelize(status, "Low") };
+  return { ...RISK_UI.slate, label: labelize(status, "Unknown") };
+}
+function labelize(v, fallback) {
+  const s = String(v || "").trim();
+  if (!s) return fallback;
+  return s.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+}
+function fmtMaybe(v, fallback = "—") {
+  if (v === null || v === undefined || v === "") return fallback;
+  return String(v);
+}
+function highestRiskLevel(list = []) {
+  const rank = { critical: 4, red: 4, high: 3, moderate: 2, amber: 2, medium: 2, low: 1, green: 1 };
+  let best = null, bestRank = 0;
+  (Array.isArray(list) ? list : []).forEach(item => {
+    const raw = String(item?.risk_level || item?.severity || "").toLowerCase();
+    const r = rank[raw] || 0;
+    if (r > bestRank) { bestRank = r; best = raw; }
+  });
+  return best || "unknown";
+}
+
+function CountdownCard({ title, value, label, level = "unknown", note } = {}) {
+  const m = riskMeta(level);
+  const safeValue = esc(fmtMaybe(value, "--:--"));
+  const safeLabel = esc(fmtMaybe(label, "No countdown data"));
+  return `<div class="ui-risk-card ui-tone-${m.key} ui-countdown-card">
+    <div class="ui-risk-top">
+      <div class="ui-countdown-ring" aria-hidden="true">
+        <svg viewBox="0 0 44 44" width="44" height="44">
+          <circle cx="22" cy="22" r="18" fill="none" stroke="#E6EDF5" stroke-width="5"></circle>
+          <circle cx="22" cy="22" r="18" fill="none" stroke="${m.color}" stroke-width="5" stroke-linecap="round" stroke-dasharray="113" stroke-dashoffset="42" transform="rotate(-90 22 22)"></circle>
+          <circle cx="22" cy="22" r="3" fill="${m.color}"></circle>
+        </svg>
+      </div>
+      <div class="ui-risk-head">
+        <div class="ui-risk-title muted">${esc(fmtMaybe(title, "Countdown"))}</div>
+        <div class="ui-risk-value">${safeValue}</div>
+        <div class="ui-risk-sub">${safeLabel}</div>
+      </div>
+      ${StatusPill(m.label, { tone: m.key, label: m.label })}
+    </div>
+    <div class="ui-risk-meta muted">${esc(fmtMaybe(note, "Placeholder until forecast timing is provided by the API."))}</div>
+  </div>`;
+}
+
+function StatusStepper({ steps = [], current = "", title = "Status" } = {}) {
+  const norm = String(current || "").toLowerCase();
+  const idx = Math.max(0, steps.findIndex(s => String(s.key || "").toLowerCase() === norm));
+  return `<div class="ui-stepper">
+    <div class="ui-six-head"><strong>${esc(fmtMaybe(title, "Status"))}</strong><span class="muted">Current: ${esc(labelize(current || "unknown", "Unknown"))}</span></div>
+    <div class="ui-stepper-row">${steps.map((s, i) => {
+      const done = i < idx;
+      const active = i === idx && norm;
+      const tone = active ? "amber" : (done ? "green" : "slate");
+      const m = riskMeta(tone);
+      const icon = done
+        ? `<path d="M2 6.2 4.8 9 10 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`
+        : `<circle cx="6" cy="6" r="2.5" fill="currentColor"/>`;
+      return `<div class="ui-step ${active ? "active" : ""} ${done ? "done" : ""}">
+        <div class="ui-step-mark ui-tone-${tone}" style="color:${m.text};background:${m.soft};border-color:${m.color};">
+          <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">${icon}</svg>
+        </div>
+        <div class="ui-step-label">${esc(fmtMaybe(s.label, s.key))}</div>
+      </div>${i < steps.length - 1 ? `<div class="ui-step-line ${done ? "done" : ""}"></div>` : ""}`;
+    }).join("")}</div>
+  </div>`;
+}
+
+function ArrivalTimeline(items = [], opts = {}) {
+  const list = Array.isArray(items) ? items : [];
+  const title = esc(fmtMaybe(opts.title, "Arrival Timeline"));
+  const notes = list.length ? list : [{ incident_code: "No arrivals", status: "unknown" }];
+  return `<div class="ui-timeline">
+    <div class="ui-six-head"><strong>${title}</strong><span class="muted">${list.length ? `${list.length} incoming` : "No arrival data"}</span></div>
+    <div class="ui-timeline-list">${notes.map((c, i) => {
+      const m = riskMeta(c.severity || c.status || "unknown");
+      const code = esc(fmtMaybe(c.incident_code, "Case"));
+      const hazard = esc(labelize(c.hazard_type, "Hazard"));
+      const loc = esc(fmtMaybe(c.location_label, "Location not provided"));
+      const when = fmtMaybe(c.created_at, "—");
+      const time = when !== "—" && !Number.isNaN(Date.parse(when))
+        ? new Date(when).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+        : "—";
+      const eta = fmtMaybe(c.eta_minutes, "ETA not provided");
+      const casualties = fmtMaybe(c.casualties_estimate, "—");
+      const marker = m.key === "red"
+        ? `<circle cx="11" cy="11" r="4.5" fill="currentColor"/>`
+        : m.key === "amber"
+          ? `<circle cx="11" cy="11" r="4" fill="currentColor"/>`
+          : `<path d="M11 5.5 15.5 11 11 16.5 6.5 11 11 5.5Z" fill="currentColor"/>`;
+      return `<div class="ui-timeline-item ui-tone-${m.key}">
+        <div class="ui-timeline-mark" style="color:${m.color};">
+          <svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true">
+            ${i < notes.length - 1 ? `<line x1="11" y1="15" x2="11" y2="28" stroke="#DCE4EE" stroke-width="2"/>` : ""}
+            ${marker}
+          </svg>
+        </div>
+        <div class="ui-timeline-body">
+          <div class="ui-timeline-top"><strong>${code}</strong>${StatusPill(labelize(c.severity || c.status, m.label), { tone: m.key, label: labelize(c.severity || c.status, m.label) })}</div>
+          <div class="muted">${hazard} · ${loc} · Reported ${esc(time)}</div>
+          <div class="ui-timeline-foot">${esc(casualties)} casualties · ${esc(eta)}</div>
+        </div>
+      </div>`;
+    }).join("")}</div>
+  </div>`;
+}
+
+function StatusPill(status, opts = {}) {
+  const m = opts.tone ? riskMeta(opts.tone) : statusMeta(status);
+  const label = esc(opts.label || m.label || labelize(status, "Unknown"));
+  const icon = m.key === "red"
+    ? `<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M6 1.5 10.5 10H1.5L6 1.5Z" fill="currentColor"/></svg>`
+    : m.key === "amber"
+      ? `<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="currentColor"/></svg>`
+      : m.key === "green"
+        ? `<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2 6.2 4.8 9 10 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+        : `<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><circle cx="6" cy="6" r="4.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 3.6v2.8M6 7.8h.01" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>`;
+  return `<span class="ui-status-pill ui-tone-${m.key}" title="${label}"><span class="ui-status-icon">${icon}</span><span>${label}</span></span>`;
+}
+
+function RiskCard({ title, value, level, sub, icon = "siren", meta, action, statusLabel } = {}) {
+  const m = riskMeta(level);
+  const label = fmtMaybe(statusLabel, labelize(level, m.label));
+  const safeTitle = esc(fmtMaybe(title, "Risk"));
+  const safeValue = esc(fmtMaybe(value, "—"));
+  const safeSub = esc(fmtMaybe(sub, "No data available"));
+  const metaHtml = meta ? `<div class="ui-risk-meta muted">${esc(meta)}</div>` : "";
+  const actionHtml = action ? `<div class="ui-risk-action">${action}</div>` : "";
+  return `<div class="ui-risk-card ui-tone-${m.key}" role="group" aria-label="${safeTitle} ${esc(label)}">
+    <div class="ui-risk-top">
+      <div class="ui-risk-icon">${ico(icon, 30)}</div>
+      <div class="ui-risk-head">
+        <div class="ui-risk-title muted">${safeTitle}</div>
+        <div class="ui-risk-value">${safeValue}</div>
+      </div>
+      ${StatusPill(label, { tone: m.key, label })}
+    </div>
+    <div class="ui-risk-sub">${safeSub}</div>
+    ${metaHtml}
+    ${actionHtml}
+  </div>`;
+}
+
+function StatusTile({ label, value, detail, level = "slate", icon = "siren", note, statusLabel } = {}) {
+  const m = riskMeta(level);
+  const pillLabel = fmtMaybe(statusLabel, m.label);
+  const safeLabel = esc(fmtMaybe(label, "Status"));
+  return `<div class="ui-status-tile ui-tone-${m.key}" role="group" aria-label="${safeLabel} ${esc(pillLabel)}">
+    <div class="ui-status-tile-top">
+      <div class="ui-status-tile-icon">${ico(icon, 26)}</div>
+      ${StatusPill(pillLabel, { tone: m.key, label: pillLabel })}
+    </div>
+    <div class="ui-status-tile-label">${safeLabel}</div>
+    <div class="ui-status-tile-value">${esc(fmtMaybe(value, "—"))}</div>
+    <div class="ui-status-tile-detail">${esc(fmtMaybe(detail, "Not provided"))}</div>
+    ${note ? `<div class="ui-status-tile-note">${esc(note)}</div>` : ""}
+  </div>`;
+}
+
+function SixHourStrip(items = [], opts = {}) {
+  const slots = Array.from({ length: 6 }, (_, i) => items[i] || null);
+  const title = esc(fmtMaybe(opts.title, "Next 6 hours"));
+  const note = esc(fmtMaybe(opts.note, "Forecast updates when available"));
+  return `<div class="ui-six-strip">
+    <div class="ui-six-head"><strong>${title}</strong><span class="muted">${note}</span></div>
+    <div class="ui-six-grid">${slots.map((it, i) => {
+      const raw = it || {};
+      const m = riskMeta(raw.level || raw.band || raw.status || "");
+      const hour = esc(fmtMaybe(raw.label || raw.hour || raw.time, `+${i + 1}h`));
+      const val = esc(fmtMaybe(raw.value ?? raw.rainfall ?? raw.risk, "—"));
+      const lbl = esc(labelize(raw.levelLabel || raw.level || raw.band || raw.status, raw.level ? m.label : "No data"));
+      return `<div class="ui-six-cell ui-tone-${m.key}" title="${hour}: ${lbl}">
+        <div class="ui-six-time">${hour}</div>
+        <div class="ui-six-bar"><span style="height:${it ? 100 : 28}%;background:${m.color};"></span></div>
+        <div class="ui-six-val">${val}</div>
+        <div class="ui-six-lbl" style="color:${m.text};">${lbl}</div>
+      </div>`;
+    }).join("")}</div>
+  </div>`;
+}
+
+function CapacityBar({ label, used, total, unit = "", level, showPercent = true } = {}) {
+  const hasUsed = Number.isFinite(Number(used));
+  const hasTotal = Number.isFinite(Number(total)) && Number(total) > 0;
+  const hasNums = hasUsed && hasTotal;
+  const pct = hasNums ? Math.max(0, Math.min(100, (Number(used) / Number(total)) * 100)) : null;
+  const derived = pct == null ? "" : (pct >= 90 ? "red" : (pct >= 65 ? "amber" : "green"));
+  const m = riskMeta(level || derived || "unknown");
+  const pctLabel = pct == null ? "No data" : `${Math.round(pct)}%`;
+  const valueLabel = hasNums
+    ? `${fmtMaybe(used, "—")}/${fmtMaybe(total, "—")}${unit ? ` ${unit}` : ""}`
+    : (hasUsed ? `${fmtMaybe(used, "—")}${unit ? ` ${unit}` : ""} · total not provided` : "Not available");
+  return `<div class="ui-capacity">
+    <div class="ui-capacity-head">
+      <span class="ui-capacity-label">${esc(fmtMaybe(label, "Capacity"))}</span>
+      <span class="ui-capacity-value">${esc(valueLabel)}${showPercent ? ` · ${esc(pctLabel)}` : ""}</span>
+    </div>
+    <div class="ui-capacity-track" aria-label="${esc(fmtMaybe(label, "Capacity"))} ${esc(pctLabel)} ${esc(m.label)}">
+      <div class="ui-capacity-fill ui-tone-${m.key}" style="width:${pct == null ? 0 : pct}%;background:${m.color};"></div>
+    </div>
+    <div class="ui-capacity-foot">${StatusPill(m.label, { tone: m.key, label: m.label })}<span class="muted">${pct == null ? "Awaiting data" : "Colour paired with label"}</span></div>
+  </div>`;
+}
+
+function SensorDots(sensors = [], opts = {}) {
+  const list = Array.isArray(sensors) ? sensors : [];
+  const title = esc(fmtMaybe(opts.title, "Sensors"));
+  const note = esc(fmtMaybe(opts.note, list.length ? `${list.length} sensor${list.length === 1 ? "" : "s"}` : "No data available"));
+  const items = list.length ? list : [{ label: "No sensors", status: "unknown" }];
+  const summary = { red: 0, amber: 0, green: 0, slate: 0 };
+  items.forEach(s => { summary[(statusMeta(s.status || s.level).key)]++; });
+  return `<div class="ui-sensor-dots">
+    <div class="ui-sensor-head">
+      <strong>${title}</strong>
+      <span class="muted">${note}</span>
+    </div>
+    <div class="ui-sensor-grid">${items.map(s => {
+      const m = statusMeta(s.status || s.level || "unknown");
+      const name = esc(fmtMaybe(s.label || s.name || s.id, "Sensor"));
+      const st = esc(fmtMaybe(s.statusLabel || s.status || s.level, "Unknown"));
+      return `<div class="ui-sensor-item" title="${name}: ${st}">
+        <span class="ui-sensor-dot" style="background:${m.color};"></span>
+        <span class="ui-sensor-name">${name}</span>
+        <span class="ui-sensor-state" style="color:${m.text};">${st}</span>
+      </div>`;
+    }).join("")}</div>
+    <div class="ui-sensor-legend">
+      <span><i style="background:${RISK_UI.green.color}"></i>Low/OK (${summary.green})</span>
+      <span><i style="background:${RISK_UI.amber.color}"></i>Moderate/Warning (${summary.amber})</span>
+      <span><i style="background:${RISK_UI.red.color}"></i>High/Critical (${summary.red})</span>
+      <span><i style="background:${RISK_UI.slate.color}"></i>Unknown (${summary.slate})</span>
+    </div>
+  </div>`;
+}
+
+function ForecastChart({ title, points = [], range = [], threshold, unit = "", labels = [], yLabel = "" } = {}) {
+  const W = 640, H = 240, pad = { t: 18, r: 20, b: 34, l: 42 };
+  const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+  const vals = [];
+  points.forEach(p => { const v = Number(p?.value ?? p?.y ?? p); if (Number.isFinite(v)) vals.push(v); });
+  range.forEach(r => { const lo = Number(r?.low ?? r?.min); const hi = Number(r?.high ?? r?.max); if (Number.isFinite(lo)) vals.push(lo); if (Number.isFinite(hi)) vals.push(hi); });
+  const th = Number(threshold);
+  if (Number.isFinite(th)) vals.push(th);
+  const hasData = vals.length > 0;
+  const minV = hasData ? Math.min(...vals, 0) : 0;
+  const maxV = hasData ? Math.max(...vals, 1) : 1;
+  const span = (maxV - minV) || 1;
+  const yMax = maxV + span * 0.15;
+  const yMin = Math.min(0, minV - span * 0.05);
+  const ySpan = (yMax - yMin) || 1;
+  const xFor = (i, n) => pad.l + (n <= 1 ? iw / 2 : (i * iw / (n - 1)));
+  const yFor = (v) => pad.t + ih - ((v - yMin) / ySpan) * ih;
+  const n = Math.max(points.length, range.length, labels.length, 6);
+  const pts = Array.from({ length: points.length || 0 }, (_, i) => {
+    const v = Number(points[i]?.value ?? points[i]?.y ?? points[i]);
+    return Number.isFinite(v) ? { x: xFor(i, Math.max(points.length, 2)), y: yFor(v), v, label: points[i]?.label || labels[i] || `T${i + 1}` } : null;
+  }).filter(Boolean);
+  const rng = Array.from({ length: range.length || 0 }, (_, i) => {
+    const lo = Number(range[i]?.low ?? range[i]?.min); const hi = Number(range[i]?.high ?? range[i]?.max);
+    if (!Number.isFinite(lo) || !Number.isFinite(hi)) return null;
+    return { x: xFor(i, Math.max(range.length, 2)), lo: yFor(lo), hi: yFor(hi), label: range[i]?.label || labels[i] || `T${i + 1}` };
+  }).filter(Boolean);
+  const lineD = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
+  const areaD = rng.length > 1
+    ? `M ${rng[0].x.toFixed(1)} ${rng[0].hi.toFixed(1)} ` + rng.slice(1).map(p => `L ${p.x.toFixed(1)} ${p.hi.toFixed(1)}`).join(" ") + ` L ${rng[rng.length - 1].x.toFixed(1)} ${rng[rng.length - 1].lo.toFixed(1)} ` + rng.slice(0, -1).reverse().map(p => `L ${p.x.toFixed(1)} ${p.lo.toFixed(1)}`).join(" ") + " Z"
+    : "";
+  const thY = Number.isFinite(th) ? yFor(th) : null;
+  const gridVals = [0, 0.25, 0.5, 0.75, 1].map(t => yMin + ySpan * t);
+  const axisLabels = (labels.length ? labels : Array.from({ length: n }, (_, i) => points[i]?.label || range[i]?.label || `+${i + 1}h`)).slice(0, n);
+  const last = pts.length ? pts[pts.length - 1].v : null;
+  const status = !hasData ? "unknown" : (Number.isFinite(th) && last != null ? (last >= th ? "red" : (last >= th * 0.7 ? "amber" : "green")) : "green");
+  const m = riskMeta(status);
+  return `<div class="ui-forecast-chart">
+    <div class="ui-forecast-head">
+      <div><strong>${esc(fmtMaybe(title, "Forecast"))}</strong><div class="muted">${hasData ? `Latest: ${esc(fmtMaybe(last, "—"))}${unit ? ` ${esc(unit)}` : ""}` : "No forecast data available"}</div></div>
+      <div class="ui-forecast-badges">${StatusPill(m.label, { tone: m.key, label: m.label })}${Number.isFinite(th) ? `<span class="ui-threshold-badge"><svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M1 6h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2 1.5"/></svg>Threshold ${esc(th)}${unit ? ` ${esc(unit)}` : ""}</span>` : ""}</div>
+    </div>
+    <div class="ui-forecast-svg-wrap">
+      <svg class="ui-forecast-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(fmtMaybe(title, "Forecast chart"))}">
+        <rect x="0" y="0" width="${W}" height="${H}" rx="10" fill="#FCFDFE"/>
+        ${gridVals.map(gv => { const y = yFor(gv); return `<line x1="${pad.l}" y1="${y.toFixed(1)}" x2="${W - pad.r}" y2="${y.toFixed(1)}" stroke="#E6EDF5" stroke-width="1"/>`; }).join("")}
+        ${gridVals.map(gv => { const y = yFor(gv); return `<text x="${pad.l - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10" fill="#7A8CA1">${esc((Math.round(gv * 10) / 10).toString())}</text>`; }).join("")}
+        ${areaD ? `<path d="${areaD}" fill="#11998E" fill-opacity="0.16" stroke="none"></path>` : ""}
+        ${areaD ? `<path d="${rng.map((p,i)=>`${i===0?"M":"L"} ${p.x.toFixed(1)} ${p.hi.toFixed(1)}`).join(" ")}" fill="none" stroke="#8BCFC8" stroke-width="1" stroke-dasharray="3 3"/>` : ""}
+        ${areaD ? `<path d="${rng.map((p,i)=>`${i===0?"M":"L"} ${p.x.toFixed(1)} ${p.lo.toFixed(1)}`).join(" ")}" fill="none" stroke="#8BCFC8" stroke-width="1" stroke-dasharray="3 3"/>` : ""}
+        ${thY != null ? `<line x1="${pad.l}" y1="${thY.toFixed(1)}" x2="${W - pad.r}" y2="${thY.toFixed(1)}" stroke="#D94D4D" stroke-width="1.6" stroke-dasharray="6 4"/>` : ""}
+        ${thY != null ? `<text x="${W - pad.r}" y="${Math.max(pad.t + 10, thY - 6).toFixed(1)}" text-anchor="end" font-size="10" fill="#B91C1C">Threshold ${esc(th)}${unit ? ` ${esc(unit)}` : ""}</text>` : ""}
+        ${lineD ? `<path d="${lineD}" fill="none" stroke="#123B62" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>` : ""}
+        ${pts.map(p => `<g><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="#fff" stroke="#123B62" stroke-width="1.8"/><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="1.2" fill="#123B62"/></g>`).join("")}
+        ${axisLabels.map((lab, i) => { const x = xFor(i, Math.max(axisLabels.length, 2)); return `<text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#7A8CA1">${esc(fmtMaybe(lab, ""))}</text>`; }).join("")}
+        ${!hasData ? `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-size="13" fill="#7A8CA1">No forecast data available</text>` : ""}
+      </svg>
+    </div>
+    <div class="ui-forecast-legend">
+      <span><i class="ui-legend-line" style="background:#123B62"></i>Forecast line</span>
+      <span><i class="ui-legend-swatch" style="background:#11998E"></i>Range</span>
+      <span><i class="ui-legend-dash" style="border-color:#D94D4D"></i>Threshold (labelled)</span>
+      ${yLabel ? `<span class="muted">${esc(yLabel)}</span>` : ""}
+    </div>
+  </div>`;
+}
+
+function ModelBaselineChart({ groups = [], note = "" } = {}) {
+  const list = Array.isArray(groups) && groups.length
+    ? groups
+    : [{ label: "No model data", metricLabel: "Model metric not provided", modelValue: null, baselineValue: null }];
+  const W = 640, rowH = 62, pad = { t: 30, r: 18, b: 28, l: 160 };
+  const H = pad.t + list.length * rowH + pad.b;
+  const iw = W - pad.l - pad.r;
+  const toPct = v => {
+    if (v === null || v === undefined || v === "") return null;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return null;
+    return n <= 1 ? n * 100 : n;
+  };
+  const xFor = p => pad.l + (Math.max(0, Math.min(100, p)) / 100) * iw;
+  return `<div class="ui-model-chart">
+    <div class="ui-six-head"><strong>Model vs Baseline</strong><span class="muted">${esc(fmtMaybe(note, "Model metrics from API · baseline not provided"))}</span></div>
+    <div class="ui-model-svg-wrap">
+      <svg class="ui-model-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Model versus baseline bar chart">
+        <rect x="0" y="0" width="${W}" height="${H}" rx="10" fill="#FCFDFE"/>
+        ${[0, 25, 50, 75, 100].map(t => {
+          const x = xFor(t);
+          return `<line x1="${x.toFixed(1)}" y1="${pad.t - 6}" x2="${x.toFixed(1)}" y2="${H - pad.b + 4}" stroke="#E6EDF5" stroke-width="1"/>
+            <text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#7A8CA1">${t}%</text>`;
+        }).join("")}
+        ${list.map((g, i) => {
+          const y = pad.t + i * rowH;
+          const mv = toPct(g.modelValue);
+          const bv = toPct(g.baselineValue);
+          const modelBar = mv == null
+            ? `<text x="${pad.l + 8}" y="${y + 24}" font-size="10" fill="#7A8CA1">Model metric not provided</text>`
+            : `<rect x="${pad.l}" y="${y + 11}" width="${((mv / 100) * iw).toFixed(1)}" height="13" rx="4" fill="#123B62"/>
+               <text x="${mv > 70 ? (xFor(mv) - 7).toFixed(1) : (xFor(mv) + 7).toFixed(1)}" y="${y + 22}" text-anchor="${mv > 70 ? "end" : "start"}" font-size="10" font-weight="700" fill="#123B62">${mv.toFixed(1)}%</text>`;
+          const baseBar = bv == null
+            ? `<rect x="${pad.l}" y="${y + 32}" width="${iw}" height="10" rx="4" fill="#EEF2F6" fill-opacity="0.65" stroke="#8A9BAF" stroke-dasharray="4 3"/>
+               <text x="${W - pad.r - 5}" y="${y + 41}" text-anchor="end" font-size="9" fill="#7A8CA1">Baseline not provided</text>`
+            : `<rect x="${pad.l}" y="${y + 32}" width="${((bv / 100) * iw).toFixed(1)}" height="10" rx="4" fill="#8A9BAF"/>
+               <text x="${bv > 70 ? (xFor(bv) - 7).toFixed(1) : (xFor(bv) + 7).toFixed(1)}" y="${y + 41}" text-anchor="${bv > 70 ? "end" : "start"}" font-size="9" font-weight="700" fill="#475569">${bv.toFixed(1)}%</text>`;
+          return `<text x="${pad.l - 10}" y="${y + 22}" text-anchor="end" font-size="11" font-weight="700" fill="#123B62">${esc(fmtMaybe(g.label, "Model"))}</text>
+            <text x="${pad.l - 10}" y="${y + 40}" text-anchor="end" font-size="9" fill="#7A8CA1">${esc(fmtMaybe(g.metricLabel, "Metric not provided"))}</text>
+            <rect x="${pad.l}" y="${y + 11}" width="${iw}" height="13" rx="4" fill="#EDF2F7"/>
+            ${modelBar}
+            ${baseBar}`;
+        }).join("")}
+      </svg>
+    </div>
+    <div class="ui-forecast-legend">
+      <span><i class="ui-legend-swatch" style="background:#123B62"></i>Model (API metric)</span>
+      <span><i class="ui-legend-swatch" style="background:#8A9BAF"></i>Baseline</span>
+      <span><i class="ui-legend-dash" style="border-color:#8A9BAF"></i>Baseline not provided</span>
+    </div>
+  </div>`;
+}
+
+function roadStatusMeta(status) {
+  const s = String(status || "").toLowerCase();
+  if (/closed|blocked|impassable|high|danger/.test(s)) return { ...RISK_UI.red, label: labelize(status, "Closed") };
+  if (/caution|warning|moderate|limited|watch/.test(s)) return { ...RISK_UI.amber, label: labelize(status, "Caution") };
+  if (/open|clear|normal|low|safe|ready/.test(s)) return { ...RISK_UI.green, label: labelize(status, "Open") };
+  return { ...RISK_UI.slate, label: labelize(status, "Not provided") };
+}
+
+function incidentHourBuckets(items = [], hours = 8) {
+  const now = new Date();
+  now.setMinutes(0, 0, 0);
+  const buckets = Array.from({ length: hours }, (_, i) => {
+    const start = new Date(now.getTime() - (hours - 1 - i) * 60 * 60 * 1000);
+    return {
+      startMs: start.getTime(),
+      endMs: start.getTime() + 60 * 60 * 1000,
+      label: start.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      count: 0,
+    };
+  });
+  let withTimestamp = 0, withoutTimestamp = 0, outsideWindow = 0;
+  (Array.isArray(items) ? items : []).forEach(item => {
+    const ms = Date.parse(item?.created_at);
+    if (!Number.isFinite(ms)) { withoutTimestamp++; return; }
+    withTimestamp++;
+    const b = buckets.find(x => ms >= x.startMs && ms < x.endMs);
+    if (b) b.count++; else outsideWindow++;
+  });
+  return {
+    buckets: withTimestamp ? buckets.map(({ label, count }) => ({ label, count })) : buckets.map(({ label }) => ({ label, count: null })),
+    withTimestamp,
+    withoutTimestamp,
+    outsideWindow,
+  };
+}
+
+function HourlyBars({ buckets = [], title = "Incidents by Hour", note = "" } = {}) {
+  const list = Array.isArray(buckets) && buckets.length
+    ? buckets
+    : Array.from({ length: 6 }, (_, i) => ({ label: `−${5 - i}h`, count: null }));
+  const W = 640, H = 250, pad = { t: 26, r: 18, b: 38, l: 40 };
+  const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+  const counts = list.map(b => Number(b?.count)).filter(Number.isFinite);
+  const max = Math.max(1, ...counts);
+  const slot = iw / list.length;
+  const bw = Math.max(14, Math.min(46, slot * 0.55));
+  const yFor = v => pad.t + ih - (v / max) * ih;
+  return `<div class="ui-hourly-bars">
+    <div class="ui-six-head"><strong>${esc(fmtMaybe(title, "Incidents by Hour"))}</strong><span class="muted">${esc(fmtMaybe(note, "Counts from incident timestamps"))}</span></div>
+    <div class="ui-hourly-svg-wrap">
+      <svg class="ui-hourly-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Incident counts by hour">
+        <rect x="0" y="0" width="${W}" height="${H}" rx="10" fill="#FCFDFE"/>
+        ${[0, Math.round(max / 2), max].map(v => {
+          const y = yFor(v);
+          return `<line x1="${pad.l}" y1="${y.toFixed(1)}" x2="${W - pad.r}" y2="${y.toFixed(1)}" stroke="#E6EDF5" stroke-width="1"/>
+            <text x="${pad.l - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10" fill="#7A8CA1">${v}</text>`;
+        }).join("")}
+        ${list.map((b, i) => {
+          const raw = b?.count;
+          const has = raw !== null && raw !== undefined && raw !== "" && Number.isFinite(Number(raw));
+          const v = has ? Number(raw) : 0;
+          const x = pad.l + i * slot + (slot - bw) / 2;
+          const y = yFor(v);
+          const h = has ? Math.max(2, pad.t + ih - y) : ih;
+          return `<rect x="${x.toFixed(1)}" y="${has ? y.toFixed(1) : pad.t}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="4"
+              fill="${has ? "#123B62" : "#EEF2F6"}" ${has ? "" : 'stroke="#8A9BAF" stroke-dasharray="4 3"'} />
+            <text x="${(x + bw / 2).toFixed(1)}" y="${(has ? y - 6 : pad.t + 18).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="${has ? "#123B62" : "#7A8CA1"}">${has ? v : "No data"}</text>
+            <text x="${(x + bw / 2).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="10" fill="#7A8CA1">${esc(fmtMaybe(b?.label, `H${i + 1}`))}</text>`;
+        }).join("")}
+      </svg>
+    </div>
+    <div class="ui-forecast-legend">
+      <span><i class="ui-legend-swatch" style="background:#123B62"></i>Incidents in hour</span>
+      <span><i class="ui-legend-dash" style="border-color:#8A9BAF"></i>Timestamp not provided</span>
+    </div>
+  </div>`;
+}
+
 function toast(title, body, red = false) {
   const st = document.getElementById("toast-stack");
   if (!st) return;
@@ -244,8 +703,6 @@ const ROLE_NAVS = {
     { id: "alerts", label: "Alerts", icon: "siren" },
     { id: "messages", label: "Messages", icon: "message" },
     { id: "map", label: "Risk Map", icon: "map", more: true },
-    { id: "health_ambulances", label: "Ambulances", icon: "responder", more: true },
-    { id: "health_supplies", label: "Medical Supplies", icon: "hospital", more: true },
     { id: "reports", label: "Reports", icon: "admin", more: true },
     { id: "profile", label: "Profile", icon: "profile", more: true },
   ],
@@ -318,7 +775,10 @@ function renderKpiStrip(kpis) {
   const list = kpis || [];
   const colsCls = list.length === 6 ? " cols-6" : (list.length === 4 ? " cols-4" : (list.length === 3 ? " cols-3" : ""));
   return `<div class="kpi-grid${colsCls}">${list.map(k => {
-    const sev = k.band === "red" ? "sev-red" : (k.band === "green" ? "sev-green" : "sev-amber");
+    const sensorTile = k.id === "sensors";
+    const sev = k.band === "red"
+      ? (sensorTile ? "sev-amber" : "sev-red")
+      : (k.band === "green" ? "sev-green" : "sev-amber");
     return `<div class="kpi-card ${sev}" onclick="navigate('${esc(k.tab || activePage)}')">
       <div class="kpi-lbl">${esc(k.label)}</div>
       <div class="kpi-num">${esc(k.value)}</div>
@@ -534,7 +994,7 @@ window.requestMapUserLocation = () => {
   }, () => alert("Could not get your location. Please allow location access."), { enableHighAccuracy: true, timeout: 8000 });
 };
 
-async function mountMap(containerId, showLocationGridId = null) {
+async function mountMap(containerId, showLocationGridId = null, onData = null) {
   const el = document.getElementById(containerId);
   if (!el) return;
   if (activeMapResizeObs) { try { activeMapResizeObs.disconnect(); } catch {} activeMapResizeObs = null; }
@@ -617,6 +1077,7 @@ async function mountMap(containerId, showLocationGridId = null) {
     });
 
     mapPlotted = plotted;
+    if (typeof onData === "function") onData(data);
     if (plotted.length) {
       activeMap.fitBounds(L.latLngBounds(bounds), { padding: [36, 36], maxZoom: 11 });
     } else {
@@ -657,6 +1118,74 @@ function mapLegendHtml() {
   </div>`;
 }
 
+function riderRoadRows(data) {
+  const candidates = [
+    ...(data?.layers?.black_spots || []),
+    ...(data?.layers?.crashes || []),
+  ];
+  const seen = new Map();
+  candidates.forEach(row => {
+    if (!row || row.road_status == null || row.road_status === "") return;
+    const key = String(row.id || row.name || row.title || `${row.lat}-${row.lng}`);
+    if (!seen.has(key)) seen.set(key, row);
+  });
+  return Array.from(seen.values()).slice(0, 4);
+}
+
+function renderRiderRoadStatus(data) {
+  const rows = riderRoadRows(data);
+  const summary = document.getElementById("rider-road-summary");
+  const grid = document.getElementById("rider-road-status");
+  const rank = { red: 4, amber: 3, green: 2, slate: 1 };
+  const metas = rows.map(r => roadStatusMeta(r.road_status));
+  const worst = metas.reduce((best, m) => (rank[m.key] > rank[best.key] ? m : best), RISK_UI.slate);
+
+  if (summary) {
+    summary.innerHTML = rows.length
+      ? RiskCard({
+          title: "Road Status Now",
+          value: worst.label,
+          statusLabel: worst.label,
+          level: worst.key,
+          icon: "crash",
+          sub: `${rows.length} road corridor${rows.length === 1 ? "" : "s"} reported in the current map feed`,
+          meta: "Road status from existing map data · colour paired with label",
+          action: `<div class="ui-risk-actions">${StatusPill(worst.label, { tone: worst.key, label: worst.label })}<span class="muted">${esc(rows[0].is_simulated ? "Simulated road data" : "Road data not marked simulated")}</span></div>`,
+        })
+      : RiskCard({
+          title: "Road Status Now",
+          value: "Not provided",
+          statusLabel: "Not provided",
+          level: "unknown",
+          icon: "crash",
+          sub: "No road status field in the current map feed",
+          meta: "Awaiting road status from the existing map call",
+          action: `<div class="ui-risk-placeholder muted">Road status placeholder — no value provided</div>`,
+        });
+  }
+
+  if (grid) {
+    grid.innerHTML = rows.length
+      ? rows.map((r, i) => {
+          const m = metas[i];
+          const factors = Array.isArray(r.hazard_factors)
+            ? r.hazard_factors.join(", ")
+            : fmtMaybe(r.hazard_factors, "Hazard factors not provided");
+          return RiskCard({
+            title: fmtMaybe(r.name || r.title, "Road corridor"),
+            value: m.label,
+            statusLabel: m.label,
+            level: m.key,
+            icon: "crash",
+            sub: `${fmtMaybe(r.corridor, "Corridor not provided")} · ${factors}`,
+            meta: `Recent incidents: ${fmtMaybe(r.recent_incidents_count, "Not provided")}${r.is_simulated ? " · Simulated" : ""}`,
+            action: `<div class="ui-risk-actions">${StatusPill(m.label, { tone: m.key, label: m.label })}<span class="muted">Colour paired with label</span></div>`,
+          });
+        }).join("")
+      : `<div class="ui-risk-placeholder muted">Road status not provided by the current API call.</div>`;
+  }
+}
+
 // =========================================================================
 // MAIN PAGE RENDERER — 7 CLEAN MASTER-PROMPT WORKSPACES
 // =========================================================================
@@ -673,35 +1202,64 @@ async function renderActivePage() {
         api("/ops/role-summary"), api("/ops/incidents"), api(`/alerts?lang=${lang}`),
         api("/admin/health"), api("/admin/audit-logs?limit=8"),
       ]);
-      const critA = alerts.filter(a => a.risk_level === "critical").length;
-      const highA = alerts.filter(a => a.risk_level === "high").length;
-      const modA = alerts.filter(a => a.risk_level === "moderate").length;
+      const activeAlerts = alerts || [];
+      const critA = activeAlerts.filter(a => a.risk_level === "critical").length;
+      const highA = activeAlerts.filter(a => a.risk_level === "high").length;
+      const modA = activeAlerts.filter(a => a.risk_level === "moderate").length;
+      const healthy = health.status === "healthy";
+      const healthLevel = healthy ? "green" : (health.status ? "amber" : "slate");
+      const healthLabel = healthy ? "Operational" : labelize(fmtMaybe(health.status, "Unknown"), "Unknown");
+      const healthDetail = healthy
+        ? "API, database and sensor network responding"
+        : "Some services need attention";
       ws.innerHTML = `
+        <div class="section-label">Command Status</div>
+        <div class="grid-3">
+          ${StatusTile({
+            label: "Critical Alerts",
+            value: critA,
+            detail: "Immediate attention required",
+            level: "red",
+            statusLabel: "Critical",
+            icon: "siren",
+            note: "From active alert feed",
+          })}
+          ${StatusTile({
+            label: "High / Moderate Alerts",
+            value: highA + modA,
+            detail: "Elevated warning levels",
+            level: "amber",
+            statusLabel: "Moderate",
+            icon: "siren",
+            note: "High and moderate combined",
+          })}
+          ${StatusTile({
+            label: "System Health",
+            value: healthLabel,
+            detail: healthDetail,
+            level: healthLevel,
+            statusLabel: healthLabel,
+            icon: "sensor",
+            note: `${fmtMaybe(health.database_dialect, "Database not provided")} · ${fmtMaybe(health.metrics?.sensor_stations, "—")} stations`,
+          })}
+        </div>
+
+        <div class="section-label" style="margin-top:12px;">Role KPIs</div>
         ${renderKpiStrip(sum.kpis)}
-        <div class="grid-12">
+
+        <div class="grid-12" style="margin-top:12px;">
           <div class="panel">
             <div class="panel-head"><h2 class="panel-title">${ico("map")} Live Emergency Map</h2>${mapControlsHtml()}</div>
             ${mapLegendHtml()}
             <div id="embed-map" class="map-box"></div>
           </div>
-          <div>
-            <div class="panel">
-              <div class="panel-head"><h2 class="panel-title">${ico("siren")} Alert Overview</h2><button class="btn btn-sm" onclick="navigate('alerts')">Manage</button></div>
-              <div class="grid-3" style="gap:8px;">
-                <div class="mini-card sev-red"><span class="muted">Critical</span><strong style="font-size:18px;">${critA}</strong></div>
-                <div class="mini-card sev-amber"><span class="muted">High / Mod</span><strong style="font-size:18px;">${highA + modA}</strong></div>
-                <div class="mini-card sev-green"><span class="muted">Active Total</span><strong style="font-size:18px;">${alerts.length}</strong></div>
-              </div>
-            </div>
-            <div class="panel">
-              <div class="panel-head"><h2 class="panel-title">${ico("sensor")} System Health</h2></div>
-              ${statusHero(health.status === "healthy" ? "green" : "amber", health.status === "healthy" ? "All Systems Operational" : "Degraded Service", health.status === "healthy" ? "API, database and sensor network responding" : "Some services need attention")}
-              <div class="list-stack">
-                ${listRow("admin", "API & Database", health.database_dialect, "", sevPill("operational"))}
-                ${listRow("sensor", "Sensor Stations", `${health.metrics.sensor_stations} registered`, "navigate('sensors')")}
-                ${listRow("profile", "Accounts", `${health.metrics.users} users`, "navigate('users_roles')")}
-                ${listRow("map", "Huawei Cloud", "Standby adapters", "", sevPill("standby"))}
-              </div>
+          <div class="panel">
+            <div class="panel-head"><h2 class="panel-title">${ico("sensor")} System Health Detail</h2><button class="btn btn-sm" onclick="navigate('sensors')">Sensors</button></div>
+            <div class="list-stack">
+              ${listRow("admin", "API & Database", fmtMaybe(health.database_dialect, "Not provided"), "", sevPill(healthy ? "operational" : "degraded"))}
+              ${listRow("sensor", "Sensor Stations", `${fmtMaybe(health.metrics?.sensor_stations, "—")} registered`, "navigate('sensors')")}
+              ${listRow("profile", "Accounts", `${fmtMaybe(health.metrics?.users, "—")} users`, "navigate('users_roles')")}
+              ${listRow("map", "Huawei Cloud", "Standby adapters", "", sevPill("standby"))}
             </div>
           </div>
         </div>
@@ -731,54 +1289,124 @@ async function renderActivePage() {
         const st = String(a.status || "active").toLowerCase();
         return !a.acknowledged && !["expired", "resolved", "cancelled", "inactive", "draft"].includes(st);
       });
+      const topRisk = highestRiskLevel(activeAlerts);
+      const riskValue = activeAlerts.length ? labelize(topRisk, "Unknown") : "No active alerts";
+      const updated = sum?.generated_at
+        ? `Updated ${esc(new Date(sum.generated_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}`
+        : "Update time unavailable";
       ws.innerHTML = `
-        <div class="sos-banner">
-          <div style="display:flex;align-items:center;gap:12px;">
-            ${ico("sos", 42)}
-            <div><strong style="font-size:16px;">Emergency SOS</strong><div style="font-size:12px;opacity:0.92;">Sends a distress signal with your GPS location</div></div>
-          </div>
-          <button class="btn btn-lg" style="background:#fff;color:#B91C1C;border:none;" onclick="openSosModal()">ACTIVATE SOS</button>
-        </div>
-        ${renderKpiStrip(sum.kpis)}
+        ${RiskCard({
+          title: "Local Risk Now",
+          value: riskValue,
+          level: topRisk,
+          icon: "siren",
+          sub: `${activeAlerts.length} active local alert${activeAlerts.length === 1 ? "" : "s"} · ${activeAlerts.length ? "Follow official guidance" : "Stay prepared"}`,
+          meta: updated,
+          action: `<div class="comm-action">Move to a safe place, follow official guidance and report hazards. Use SOS only for immediate danger.</div>
+            <div class="ui-risk-actions">
+              <button class="btn btn-lg comm-sos" onclick="openSosModal()">${ico("sos", 20)} ACTIVATE SOS</button>
+              <button class="btn btn-sm" onclick="navigate('alerts')">View Alerts</button>
+            </div>`
+        })}
+        ${SixHourStrip([], { title: "Next 6 Hours", note: "Forecast data not provided — awaiting feed" })}
         <div class="section-label">Quick Actions</div>
         <div class="quick-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">
           <button class="quick-btn" onclick="navigate('report_hazard')">${ico("sensor", 28)}<span>Report Hazard</span></button>
           <button class="quick-btn" onclick="navigate('safe_locations')">${ico("shelter", 28)}<span>Safe Places</span></button>
           <button class="quick-btn" onclick="navigate('map')">${ico("map", 28)}<span>Risk Map</span></button>
-        </div>
-        <div class="panel">
-          <div class="panel-head"><h2 class="panel-title">${ico("siren")} Local Alerts</h2><button class="btn btn-sm" onclick="navigate('alerts')">All Alerts</button></div>
-          <div class="sub-grid">${activeAlerts.slice(0, 4).map(a => `<div class="mini-card sev-${bandKey(a.risk_level)}">
-            <div class="mini-top"><strong>${esc(a.title)}</strong>${sevPill(a.risk_level)}</div>
-            <div class="muted">${esc(a.instructions || a.message || "Follow official guidance.")}</div>
-            <div><button class="btn btn-sm btn-teal" onclick="ackAlert('${a.id}')">Acknowledge / I'm Safe</button></div>
-          </div>`).join("") || "<div class='muted'>No active local alerts.</div>"}</div>
         </div>`;
       return;
     }
 
-    // 3. POLICE OVERVIEW (Section 5A)
+    // 3. POLICE OVERVIEW (Section 5A — map first, with incident pattern)
     if (activePage === "police_home") {
       const [sum, incs, units] = await Promise.all([api("/ops/role-summary"), api("/ops/incidents"), api("/ops/police/units")]);
+      const incList = Array.isArray(incs) ? incs : [];
+      const unitList = Array.isArray(units) ? units : [];
+      const critical = incList.filter(i => String(i.severity || "").toLowerCase() === "critical").length;
+      const roadIncidents = incList.filter(i => i.hazard === "road_crash");
+      const roadCritical = roadIncidents.filter(i => String(i.severity || "").toLowerCase() === "critical").length;
+      const pending = incList.filter(i => ["awaiting_review", "pending"].includes(String(i.verification_status || i.response_status || "").toLowerCase())).length;
+      const availableUnits = unitList.filter(u => ["available", "standby"].includes(String(u.availability_status || "").toLowerCase())).length;
+      const deployedUnits = unitList.filter(u => String(u.availability_status || "").toLowerCase() === "deployed").length;
+      const topIncident = highestRiskLevel(incList);
+      const incidentLabel = incList.length ? labelize(topIncident, "Unknown") : "No live incidents";
+      const readinessLevel = unitList.length ? (availableUnits ? "green" : (deployedUnits ? "amber" : "slate")) : "slate";
+      const readinessLabel = unitList.length
+        ? (availableUnits ? "Ready" : (deployedUnits ? "Deployed" : "Unavailable"))
+        : "Not provided";
+      const roadLevel = roadCritical ? "red" : (roadIncidents.length ? "amber" : "green");
+      const roadLabel = riskMeta(roadLevel).label;
+      const hourly = incidentHourBuckets(incList, 8);
+      const hourNote = hourly.withTimestamp
+        ? `${hourly.withTimestamp} timed${hourly.withoutTimestamp ? ` · ${hourly.withoutTimestamp} no timestamp` : ""}${hourly.outsideWindow ? ` · ${hourly.outsideWindow} outside window` : ""}`
+        : "No timestamps provided — placeholders shown";
       ws.innerHTML = `
-        ${renderKpiStrip(sum.kpis)}
-        <div class="grid-12">
+        <div class="section-label">Police Command Snapshot</div>
+        <div class="grid-3">
+          ${RiskCard({
+            title: "Police Risk Now",
+            value: incidentLabel,
+            statusLabel: incList.length ? labelize(topIncident, "Unknown") : "Unknown",
+            level: topIncident,
+            icon: "siren",
+            sub: `${incList.length} live incident${incList.length === 1 ? "" : "s"} · ${critical} critical`,
+            meta: `Updated ${esc(fmtMaybe(sum?.generated_at, "Update time not provided"))}`,
+            action: `<div class="ui-risk-actions">${StatusPill(incList.length ? labelize(topIncident, "Unknown") : "Unknown", { tone: riskMeta(topIncident).key, label: incList.length ? labelize(topIncident, "Unknown") : "Unknown" })}<span class="muted">Colour paired with label</span></div>`,
+          })}
+          ${RiskCard({
+            title: "Unit Readiness",
+            value: unitList.length ? `${availableUnits}/${unitList.length}` : "Not provided",
+            statusLabel: readinessLabel,
+            level: readinessLevel,
+            icon: "police",
+            sub: `${deployedUnits} deployed · ${fmtMaybe(unitList.length, "Not provided")} units in feed`,
+            meta: "From /ops/police/units — field details unchanged",
+            action: `<div class="ui-risk-actions"><button class="btn btn-sm" onclick="navigate('police_units')">Manage Units</button></div>`,
+          })}
+          ${RiskCard({
+            title: "Road Emergencies",
+            value: roadIncidents.length,
+            statusLabel: roadLabel,
+            level: roadLevel,
+            icon: "crash",
+            sub: `${pending} report${pending === 1 ? "" : "s"} awaiting review`,
+            meta: `${fmtMaybe(roadCritical, "—")} critical road case(s) in current feed`,
+            action: `<div class="ui-risk-actions">${StatusPill(roadLabel, { tone: roadLevel, label: roadLabel })}<span class="muted">Colour paired with label</span></div>`,
+          })}
+        </div>
+
+        <div class="section-label" style="margin-top:12px;">Live Police &amp; Accident Map</div>
+        <div class="panel">
+          <div class="panel-head"><h2 class="panel-title">${ico("map")} Incident Map</h2>${mapControlsHtml()}</div>
+          ${mapLegendHtml()}
+          <div id="embed-map" class="map-box"></div>
+        </div>
+
+        <div class="section-label" style="margin-top:12px;">Pattern &amp; Deployment</div>
+        <div class="grid-2">
           <div class="panel">
-            <div class="panel-head"><h2 class="panel-title">${ico("map")} Live Police &amp; Accident Map</h2>${mapControlsHtml()}</div>
-            ${mapLegendHtml()}
-            <div id="embed-map" class="map-box"></div>
+            <div class="panel-head"><h2 class="panel-title">${ico("siren")} Incidents by Hour</h2><span class="muted">Last 8 hours</span></div>
+            ${HourlyBars({ buckets: hourly.buckets, title: "Incident Count by Hour", note: hourNote })}
           </div>
           <div class="panel">
             <div class="panel-head"><h2 class="panel-title">${ico("police")} Police Units</h2><button class="btn btn-sm" onclick="navigate('police_units')">Manage Units</button></div>
             <div class="sub-grid" style="grid-template-columns:1fr;">
-              ${units.map(u => `<div class="mini-card sev-${u.availability_status === "available" ? "green" : (u.availability_status === "deployed" ? "red" : "amber")}">
-                <div class="mini-top"><strong>${esc(u.unit_code)}</strong>${sevPill(u.availability_status)}</div>
-                <div class="muted">${u.officers_count} officers · ${esc(u.shift_notes || u.unit_type)}</div>
-              </div>`).join("")}
+              ${unitList.map(u => {
+                const m = statusMeta(u.availability_status);
+                const stLabel = labelize(u.availability_status, "Unknown");
+                return `<div class="mini-card sev-${m.key}">
+                  <div class="mini-top"><strong>${esc(fmtMaybe(u.unit_code, "Police unit"))}</strong>${StatusPill(stLabel, { tone: m.key, label: stLabel })}</div>
+                  <div class="muted">${esc(fmtMaybe(u.officers_count, "—"))} officers · ${esc(fmtMaybe(u.shift_notes || u.unit_type, "Details not provided"))}</div>
+                </div>`;
+              }).join("") || `<div class="muted">No police unit data provided.</div>`}
             </div>
           </div>
         </div>
-        <div class="panel">
+
+        <div class="section-label" style="margin-top:12px;">Role KPIs</div>
+        ${renderKpiStrip(sum.kpis)}
+        <div class="panel" style="margin-top:12px;">
           <div class="panel-head"><h2 class="panel-title">${ico("siren")} Police Incident Queue</h2><button class="btn btn-sm btn-teal" onclick="navigate('incidents')">Full Table</button></div>
           ${renderIncidentsTable(incs, 8)}
         </div>`;
@@ -788,9 +1416,114 @@ async function renderActivePage() {
 
     // 4. DISTRICT OVERVIEW (Section 6A)
     if (activePage === "district_home") {
-      const [sum, incs, dist] = await Promise.all([api("/ops/role-summary"), api("/ops/incidents"), api("/ops/district/overview")]);
+      const [sumRes, incsRes, distRes] = await Promise.allSettled([
+        api("/ops/role-summary"), api("/ops/incidents"), api("/ops/district/overview")
+      ]);
+      const sum = sumRes.status === "fulfilled" ? sumRes.value : { kpis: [] };
+      const incs = incsRes.status === "fulfilled" ? incsRes.value : [];
+      const dist = distRes.status === "fulfilled" ? distRes.value : {};
+      const distNote = distRes.status === "fulfilled"
+        ? ""
+        : "District overview data not provided by the API — showing labelled placeholders.";
+      const refPoints = COUNTRY_POINTS.UG?.points || [];
+      const apiCommunities = dist.communities || [];
+      const communities = apiCommunities.length ? apiCommunities : refPoints.map(p => ({
+        name: p.title, lat: p.lat, lng: p.lng,
+        hazard_profile: hazardLabel(p.hazard_type),
+        population_estimate: null, preferred_language: null, placeholder: true,
+      }));
+      const communitySource = apiCommunities.length
+        ? "Reference map points · Uganda"
+        : "Reference locations · community API data unavailable";
+      const riskRank = { red: 3, amber: 2, green: 1, slate: 0 };
+      const communityRisk = communities.map(c => {
+        const lat = Number(c.lat), lng = Number(c.lng);
+        const nearest = refPoints
+          .map(p => ({ ...p, km: Number.isFinite(lat) && Number.isFinite(lng) ? distKm(lat, lng, Number(p.lat), Number(p.lng)) : Infinity }))
+          .sort((a, b) => a.km - b.km)[0] || null;
+        const hasRef = !!nearest && Number.isFinite(nearest.km) && nearest.km <= 50;
+        const rk = hasRef ? riskBandKey(nearest.severity || nearest.b) : "slate";
+        return { ...c, rk, m: riskMeta(rk), nearest, hasRef };
+      }).sort((a, b) => (riskRank[b.rk] || 0) - (riskRank[a.rk] || 0) || ((a.nearest?.km ?? Infinity) - (b.nearest?.km ?? Infinity)));
+
+      const pending = incs.filter(i => {
+        const v = String(i.verification_status || "").toLowerCase();
+        const r = String(i.response_status || "").toLowerCase();
+        return v === "pending" || r === "awaiting_review";
+      });
+      const warningKpi = (sum.kpis || []).find(k => k.id === "dist_warn");
+      const activeWarnings = fmtMaybe(warningKpi?.value, "Not provided");
+      const warningSub = fmtMaybe(warningKpi?.sub, "Active warning count not provided by the API");
+      const sensorFaults = incs.filter(i => i.hazard === "sensor_fault").slice(0, 8).map(i => {
+        const verified = String(i.verification_status || "").toLowerCase() === "verified";
+        return {
+          label: fmtMaybe(i.location || i.code, "Sensor report"),
+          level: verified ? "amber" : "slate",
+          statusLabel: verified ? "Fault confirmed · maintenance" : "Awaiting review",
+        };
+      });
+
       ws.innerHTML = `
+        <div class="panel">
+          <div class="panel-head"><h2 class="panel-title">${ico("sensor")} District Forecast Overview</h2><span class="pill pill-slate">PLACEHOLDER SERIES</span></div>
+          ${ForecastChart({
+            title: "Risk forecast — next 6 hours",
+            points: [],
+            range: [],
+            labels: ["+1h", "+2h", "+3h", "+4h", "+5h", "+6h"],
+            yLabel: "No forecast values, range or threshold in current API calls"
+          })}
+          <div class="muted" style="font-size:11px;margin-top:8px;">Forecast fields are not provided by the district API calls. Showing a labelled placeholder until a feed is available.</div>
+          ${distNote ? `<div class="muted" style="font-size:11px;margin-top:4px;">${esc(distNote)}</div>` : ""}
+        </div>
+
+        <div class="section-label" style="margin-top:12px;">Community &amp; Approval Focus</div>
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head"><h2 class="panel-title">${ico("shelter")} Risk by Community</h2><span class="muted">${esc(communitySource)}</span></div>
+            <div class="sub-grid" style="grid-template-columns:1fr;">
+              ${communityRisk.map((c, i) => `<div class="mini-card sev-${c.rk}">
+                <div class="mini-top"><strong>${i + 1}. ${esc(fmtMaybe(c.name, "Community"))}</strong>${StatusPill(c.m.label, { tone: c.rk, label: c.m.label })}</div>
+                <div class="muted">${esc(fmtMaybe(c.hazard_profile, "Hazard profile not provided"))} · Pop ${esc(fmtMaybe(c.population_estimate, "not provided"))} · ${esc(fmtMaybe(c.preferred_language, "Language not provided"))}</div>
+                <div class="muted" style="font-size:11px;">${c.placeholder
+                  ? "Reference location placeholder · population &amp; language not provided"
+                  : (c.hasRef
+                    ? `Reference point: ${esc(fmtMaybe(c.nearest.title, "Location"))} · ${esc(fmtDist(c.nearest.km))}`
+                    : "Risk level not provided by the API")}</div>
+              </div>`).join("") || `<div class="muted">No community data provided.</div>`}
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2 class="panel-title">${ico("siren")} Approval Queue</h2><button class="btn btn-sm" onclick="navigate('alerts')">Warning Desk</button></div>
+            ${RiskCard({
+              title: "Alert / Report Approval",
+              value: `${pending.length} pending`,
+              level: pending.length ? "amber" : "green",
+              icon: "siren",
+              sub: pending.length
+                ? `${fmtMaybe(pending[0].code, "Case")} · ${labelize(pending[0].hazard, "Hazard")} · ${fmtMaybe(pending[0].location, "Location not provided")}`
+                : "No pending approvals in the current incident feed.",
+              meta: `Active warnings: ${activeWarnings} · ${warningSub}`,
+              action: `<div class="ui-risk-actions">
+                <button class="btn btn-sm btn-teal" onclick="navigate('incidents')">Review Queue</button>
+                <button class="btn btn-sm" onclick="navigate('alerts')">Open Alerts</button>
+              </div>`
+            })}
+          </div>
+        </div>
+
+        <div class="section-label" style="margin-top:12px;">Sensor Health</div>
+        ${SensorDots(sensorFaults, {
+          title: "Sensor Health Reports",
+          note: sensorFaults.length
+            ? `${sensorFaults.length} sensor-fault report(s) · maintenance signal, not emergency severity`
+            : "No sensor-health field in current API calls"
+        })}
+
+        <div class="section-label" style="margin-top:12px;">Operational Snapshot</div>
         ${renderKpiStrip(sum.kpis)}
+
+        <div class="section-label" style="margin-top:12px;">District Operations</div>
         <div class="grid-12">
           <div class="panel">
             <div class="panel-head"><h2 class="panel-title">${ico("map")} District Risk Map</h2>${mapControlsHtml()}</div>
@@ -801,13 +1534,13 @@ async function renderActivePage() {
             <div class="panel-head"><h2 class="panel-title">${ico("shelter")} Resource Readiness</h2><button class="btn btn-sm" onclick="navigate('resources')">Allocate</button></div>
             <div class="sub-grid" style="grid-template-columns:1fr;">
               ${(dist.resources || []).slice(0, 4).map(r => `<div class="mini-card sev-${r.available_qty > 5 ? "green" : "amber"}">
-                <div class="mini-top"><strong>${esc(r.name)}</strong>${sevPill(`${r.available_qty} ${r.unit}`)}</div>
-                <div class="muted">${esc(r.location)} · Allocated: ${r.allocated_qty}</div>
-              </div>`).join("")}
+                <div class="mini-top"><strong>${esc(fmtMaybe(r.name, "Resource"))}</strong>${sevPill(`${fmtMaybe(r.available_qty, "—")} ${fmtMaybe(r.unit, "")}`.trim())}</div>
+                <div class="muted">${esc(fmtMaybe(r.location, "Location not provided"))} · Allocated: ${esc(fmtMaybe(r.allocated_qty, "Not provided"))}</div>
+              </div>`).join("") || `<div class="muted">No resource data provided.</div>`}
             </div>
           </div>
         </div>
-        <div class="panel">
+        <div class="panel" style="margin-top:12px;">
           <div class="panel-head"><h2 class="panel-title">${ico("siren")} Active District Incidents</h2><button class="btn btn-sm btn-teal" onclick="navigate('incidents')">View All</button></div>
           ${renderIncidentsTable(incs, 8)}
         </div>`;
@@ -819,6 +1552,28 @@ async function renderActivePage() {
     if (activePage === "resp_home") {
       const [sum, assigns] = await Promise.all([api("/ops/role-summary"), api("/responders/assignments")]);
       const cur = assigns.find(a => !["resolved", "rejected"].includes(a.status));
+      const cc = document.getElementById("country-select")?.value || "UG";
+      const riskRank = { red: 3, amber: 2, green: 1, slate: 0 };
+      const countryPts = (COUNTRY_POINTS[cc]?.points || COUNTRY_POINTS.UG?.points || []);
+      const villages = countryPts
+        .map(p => ({ ...p, rk: riskBandKey(p.severity || p.b) }))
+        .sort((a, b) => (riskRank[b.rk] || 0) - (riskRank[a.rk] || 0));
+      const topRisk = villages[0]?.rk || "unknown";
+      const topRiskLabel = labelize(topRisk === "unknown" ? "unknown" : topRisk, "Unknown");
+      const etaMin = cur?.eta_minutes ?? null;
+      const countdownValue = etaMin != null ? `${etaMin} min` : "—";
+      const countdownLabel = etaMin != null
+        ? `ETA to current assignment (${fmtMaybe(cur?.incident?.incident_code, "assignment")})`
+        : `No ETA available — highest local risk: ${topRiskLabel}`;
+      const countdownLevel = cur?.incident?.severity || topRisk;
+      const steps = [
+        { key: "assigned", label: "Assigned" },
+        { key: "acknowledged", label: "Accepted" },
+        { key: "en_route", label: "En Route" },
+        { key: "on_scene", label: "On Scene" },
+        { key: "resolved", label: "Resolved" },
+      ];
+
       ws.innerHTML = `
         <div class="status-strip">
           <div style="display:flex;align-items:center;gap:10px;">${ico("responder", 28)}<strong>Field Duty Status</strong></div>
@@ -826,26 +1581,63 @@ async function renderActivePage() {
             ${["available", "on_assignment", "en_route", "on_scene", "unavailable"].map(s => `<button class="toggle-pill" onclick="setResponderDuty('${s}')">${s.replace(/_/g, " ").toUpperCase()}</button>`).join("")}
           </div>
         </div>
-        ${renderKpiStrip(sum.kpis)}
+
+        <div class="grid-2">
+          ${CountdownCard({
+            title: "Countdown to High Level / ETA",
+            value: countdownValue,
+            label: countdownLabel,
+            level: countdownLevel,
+            note: etaMin != null ? "ETA from current assignment." : "Forecast countdown not provided by the API. Showing risk-level placeholder."
+          })}
+          ${SixHourStrip([], { title: "Next 6 Hours", note: "Forecast data not provided — awaiting feed" })}
+        </div>
+
         <div class="panel">
-          <div class="panel-head"><h2 class="panel-title">${ico("responder")} Current Active Assignment</h2>${cur ? sevPill(cur.status) : sevPill("available")}</div>
-          ${cur ? `<div class="mini-card sev-red">
-            <div class="mini-top">
-              <strong>${esc(cur.incident?.incident_code)} · ${esc(String(cur.incident?.incident_type || "").replace(/_/g, " ").toUpperCase())}</strong>
-              ${sevPill(cur.incident?.severity)}
+          <div class="panel-head"><h2 class="panel-title">${ico("map")} Villages at Risk (in order)</h2><span class="muted">Reference locations · ${esc((COUNTRY_FOCUS[cc] || COUNTRY_FOCUS.UG).name)}</span></div>
+          <div class="sub-grid">${villages.map((v, i) => {
+            const m = riskMeta(v.rk);
+            const name = v.title || v.name || "Location";
+            const detail = v.metric_summary || v.detail || "Details not provided";
+            return `<div class="mini-card sev-${v.rk}">
+              <div class="mini-top">
+                <strong>${i + 1}. ${esc(name)}</strong>
+                ${StatusPill(m.label, { tone: m.key, label: m.label })}
+              </div>
+              <div class="muted">${esc(hazardLabel(v.hazard_type || v.type))} · ${esc(fmtMaybe(detail, "Details not provided"))}</div>
+            </div>`;
+          }).join("") || `<div class="muted">No village risk data available.</div>`}</div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h2 class="panel-title">${ico("responder")} Current Assignment</h2>${cur ? sevPill(cur.status) : sevPill("available")}</div>
+          ${cur ? `
+            ${StatusStepper({ title: "Assignment Progress", current: cur.status, steps })}
+            <div class="ui-risk-card ui-tone-${riskBandKey(cur.incident?.severity || "amber")}" style="margin-top:10px;">
+              <div class="ui-risk-top">
+                <div class="ui-risk-icon">${ico("sos", 30)}</div>
+                <div class="ui-risk-head">
+                  <div class="ui-risk-title muted">${esc(fmtMaybe(cur.incident?.incident_code, "Incident"))}</div>
+                  <div class="ui-risk-value" style="font-size:16px;">${esc(String(cur.incident?.incident_type || "Assignment").replace(/_/g, " ").toUpperCase())}</div>
+                  <div class="ui-risk-sub">${esc(fmtMaybe(cur.incident?.location_label, "Location not provided"))} · ETA ${esc(fmtMaybe(cur.eta_minutes, "—"))} min</div>
+                </div>
+                ${StatusPill(cur.incident?.severity || "unknown", { tone: riskBandKey(cur.incident?.severity || "unknown"), label: labelize(cur.incident?.severity, "Unknown") })}
+              </div>
+              <div class="ui-risk-meta muted">Victim: ${esc(fmtMaybe(cur.incident?.victim_name, "Unknown"))} (${esc(fmtMaybe(cur.incident?.victim_phone, "Not provided"))})</div>
+              <div class="ui-risk-sub">${esc(fmtMaybe(cur.incident?.description, "No description provided."))}</div>
+              <div class="ui-risk-actions" style="margin-top:8px;">
+                <button class="btn btn-sm btn-teal" onclick="setAssignStatus('${cur.id}','acknowledged')">Accept</button>
+                <button class="btn btn-sm btn-navy" onclick="setAssignStatus('${cur.id}','en_route')">En Route</button>
+                <button class="btn btn-sm btn-blue" onclick="setAssignStatus('${cur.id}','on_scene')">Arrived On Scene</button>
+                <button class="btn btn-sm btn-teal" onclick="setAssignStatus('${cur.id}','resolved')">Complete Mission</button>
+                <button class="btn btn-sm btn-red" onclick="setAssignStatus('${cur.id}','rejected')">Reject</button>
+                <a class="btn btn-sm" target="_blank" href="https://www.openstreetmap.org/?mlat=${cur.incident?.lat}&mlon=${cur.incident?.lng}#map=15/${cur.incident?.lat}/${cur.incident?.lng}" style="text-decoration:none;">Navigate</a>
+              </div>
             </div>
-            <div class="muted">Location: <strong>${esc(cur.incident?.location_label || "GPS")}</strong> (${cur.incident?.lat}, ${cur.incident?.lng}) · ETA: ${cur.eta_minutes || 10} min</div>
-            <div class="muted">Victim: ${esc(cur.incident?.victim_name || "Unknown")} (${esc(cur.incident?.victim_phone || "—")})</div>
-            <div style="font-size:12.5px;">${esc(cur.incident?.description || "")}</div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
-              <button class="btn btn-sm btn-teal" onclick="setAssignStatus('${cur.id}','acknowledged')">Accept</button>
-              <button class="btn btn-sm btn-navy" onclick="setAssignStatus('${cur.id}','en_route')">En Route</button>
-              <button class="btn btn-sm btn-blue" onclick="setAssignStatus('${cur.id}','on_scene')">Arrived On Scene</button>
-              <button class="btn btn-sm btn-teal" onclick="setAssignStatus('${cur.id}','resolved')">Complete Mission</button>
-              <button class="btn btn-sm btn-red" onclick="setAssignStatus('${cur.id}','rejected')">Reject</button>
-              <a class="btn btn-sm" target="_blank" href="https://www.openstreetmap.org/?mlat=${cur.incident?.lat}&mlon=${cur.incident?.lng}#map=15/${cur.incident?.lat}/${cur.incident?.lng}" style="text-decoration:none;">Navigate</a>
-            </div>
-          </div>` : `<div class="muted">No active mission assigned. Unit ready for automatic dispatch.</div>`}
+          ` : `
+            ${StatusStepper({ title: "Assignment Progress", current: "", steps })}
+            <div class="muted" style="margin-top:10px;">No active mission assigned. Unit ready for automatic dispatch.</div>
+          `}
         </div>`;
       return;
     }
@@ -859,18 +1651,60 @@ async function renderActivePage() {
       </div>`;
 
       if (activePage === "health_home") {
-        ws.innerHTML = `${scopeStrip}${renderKpiStrip(sum.kpis)}
-          <div class="grid-12">
+        const cases = h.incoming_cases || [];
+        const hospitals = h.hospitals || [];
+        const ambulances = h.ambulances || [];
+        const supplies = h.supplies || [];
+        const sevRank = { critical: 4, high: 3, moderate: 2, low: 1 };
+        const topPre = [...cases].sort((a, b) => (sevRank[String(b.severity || "").toLowerCase()] || 0) - (sevRank[String(a.severity || "").toLowerCase()] || 0))[0];
+        const preTone = riskBandKey(topPre?.severity || "unknown");
+        const preMeta = riskMeta(preTone);
+        const beds = hospitals.reduce((n, f) => n + (Number(f.emergency_beds_available) || 0), 0);
+        const ambAvail = ambulances.filter(a => a.availability_status === "available").length;
+        const supAdeq = supplies.filter(s => s.status === "adequate").length;
+        const ratioLevel = (used, total) => {
+          if (!total) return "unknown";
+          const r = used / total;
+          return r >= 0.6 ? "green" : (r >= 0.3 ? "amber" : "red");
+        };
+        const preTime = topPre?.created_at && !Number.isNaN(Date.parse(topPre.created_at))
+          ? new Date(topPre.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+          : "—";
+
+        ws.innerHTML = `${scopeStrip}
+          <div class="health-prealert ui-tone-${preTone}" role="status">
+            <div class="health-prealert-icon">${ico("siren", 30)}</div>
+            <div class="health-prealert-body">
+              <div class="health-prealert-title">
+                <strong>${topPre ? "PRE-ALERT RECEIVED" : "NO ACTIVE PRE-ALERTS"}</strong>
+                ${StatusPill(preMeta.label, { tone: preTone, label: preMeta.label })}
+              </div>
+              <div class="health-prealert-text">${topPre
+                ? `${esc(fmtMaybe(topPre.incident_code, "Case"))} · ${esc(labelize(topPre.hazard_type, "Hazard"))} near ${esc(fmtMaybe(topPre.location_label, "Location not provided"))} · ${esc(fmtMaybe(topPre.casualties_estimate, "—"))} expected casualties · Reported ${esc(preTime)}`
+                : "Monitoring flood, landslide and motorcycle crash channels. Arrival time not provided by the API."}</div>
+            </div>
+            <button class="btn btn-sm" onclick="navigate('health_cases')">All Cases</button>
+          </div>
+
+          <div class="section-label">Response Capacity</div>
+          <div class="grid-3">
+            ${CapacityBar({ label: `ER beds · ${beds} available`, used: beds, total: null, unit: " beds" })}
+            ${CapacityBar({ label: "Ambulances available", used: ambAvail, total: ambulances.length, unit: " units", level: ratioLevel(ambAvail, ambulances.length) })}
+            ${CapacityBar({ label: "Medical supplies adequate", used: supAdeq, total: supplies.length, unit: " items", level: ratioLevel(supAdeq, supplies.length) })}
+          </div>
+
+          <div class="section-label" style="margin-top:12px;">Casualty Arrivals</div>
+          <div class="grid-2">
             <div class="panel">
-              <div class="panel-head"><h2 class="panel-title">${ico("sos")} Incoming 3-Hazard Casualties</h2><button class="btn btn-sm" onclick="navigate('health_cases')">All Cases</button></div>
-              ${renderHealthCasesTable(h.incoming_cases)}
+              <div class="panel-head"><h2 class="panel-title">${ico("sos")} Arrival Timeline</h2><button class="btn btn-sm" onclick="navigate('health_referrals')">Referrals</button></div>
+              ${ArrivalTimeline(cases.slice(0, 6), { title: "Incoming 3-Hazard Cases" })}
             </div>
             <div class="panel">
-              <div class="panel-head"><h2 class="panel-title">${ico("responder")} Ambulance Fleet</h2><button class="btn btn-sm" onclick="navigate('health_ambulances')">Manage</button></div>
-              <div class="sub-grid" style="grid-template-columns:1fr;">${(h.ambulances || []).map(a => `<div class="mini-card sev-${a.availability_status === "available" ? "green" : "red"}">
-                <div class="mini-top"><strong>${esc(a.vehicle_reg)}</strong>${sevPill(a.availability_status)}</div>
-                <div class="muted">${esc(a.facility_name)} · ${esc(a.crew_lead)}</div>
-              </div>`).join("")}</div>
+              <div class="panel-head"><h2 class="panel-title">${ico("hospital")} Next Steps</h2></div>
+              <div class="sub-grid" style="grid-template-columns:1fr;">
+                <button class="quick-btn" onclick="navigate('health_readiness')">${ico("hospital", 28)}<span>Readiness, Ambulances &amp; Supplies</span></button>
+                <button class="quick-btn" onclick="navigate('health_referrals')">${ico("message", 28)}<span>Manage Referrals</span></button>
+              </div>
             </div>
           </div>`;
         return;
@@ -880,16 +1714,42 @@ async function renderActivePage() {
         return;
       }
       if (activePage === "health_readiness") {
-        ws.innerHTML = `${scopeStrip}<div class="panel"><div class="panel-head"><h2 class="panel-title">${ico("hospital")} Hospital Readiness &amp; ER Bed Management</h2></div>
-          <div class="sub-grid">${(h.hospitals || []).map(f => `<div class="mini-card sev-green">
-            <div class="mini-top"><strong>${esc(f.name)}</strong>${sevPill(f.availability_status)}</div>
-            <div class="muted">Available ER Beds: <strong>${f.emergency_beds_available ?? 0}</strong></div>
-            <div style="display:flex;gap:6px;margin-top:4px;">
-              <input id="beds-${f.id}" type="number" min="0" value="${f.emergency_beds_available ?? 10}" style="width:80px;margin:0;padding:4px 6px;" />
-              <select id="hst-${f.id}" style="width:auto;margin:0;padding:4px 6px;"><option value="operational">Operational</option><option value="limited">Limited</option><option value="full">Full</option></select>
-              <button class="btn btn-sm btn-teal" onclick="saveHospitalBeds('${f.id}')">Update</button>
-            </div>
-          </div>`).join("")}</div></div>`;
+        ws.innerHTML = `${scopeStrip}
+          <div class="panel">
+            <div class="panel-head"><h2 class="panel-title">${ico("hospital")} Hospital Readiness &amp; ER Bed Management</h2></div>
+            <div class="sub-grid">${(h.hospitals || []).map(f => `<div class="mini-card sev-green">
+              <div class="mini-top"><strong>${esc(fmtMaybe(f.name, "Facility"))}</strong>${sevPill(f.availability_status)}</div>
+              <div class="muted">Available ER Beds: <strong>${esc(fmtMaybe(f.emergency_beds_available, "Not provided"))}</strong></div>
+              <div style="display:flex;gap:6px;margin-top:4px;">
+                <input id="beds-${f.id}" type="number" min="0" value="${f.emergency_beds_available ?? 10}" style="width:80px;margin:0;padding:4px 6px;" />
+                <select id="hst-${f.id}" style="width:auto;margin:0;padding:4px 6px;"><option value="operational">Operational</option><option value="limited">Limited</option><option value="full">Full</option></select>
+                <button class="btn btn-sm btn-teal" onclick="saveHospitalBeds('${f.id}')">Update</button>
+              </div>
+            </div>`).join("") || `<div class="muted">No hospital readiness data provided.</div>`}</div>
+          </div>
+
+          <div class="panel" style="margin-top:12px;">
+            <div class="panel-head"><h2 class="panel-title">${ico("responder")} Ambulance Fleet</h2><span class="muted">Merged from Ambulances</span></div>
+            <div class="sub-grid">${(h.ambulances || []).map(a => `<div class="mini-card sev-${a.availability_status === "available" ? "green" : "red"}">
+              <div class="mini-top"><strong>${esc(fmtMaybe(a.vehicle_reg, "Ambulance"))}</strong>${sevPill(a.availability_status)}</div>
+              <div class="muted">${esc(fmtMaybe(a.facility_name, "Facility not provided"))} · ${esc(fmtMaybe(a.crew_lead, "Crew not provided"))}</div>
+              <div class="muted" style="font-size:11px;">${a.current_hazard_type ? `Assigned: ${esc(a.current_hazard_type.toUpperCase())}` : esc(fmtMaybe(a.equipment_status, "Equipment status not provided"))}</div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:4px;">
+                <button class="btn btn-sm" onclick="updateAmbulance('${a.id}','available',null)">Available</button>
+                <button class="btn btn-sm btn-red" onclick="updateAmbulance('${a.id}','en_route','road_crash')">Crash</button>
+                <button class="btn btn-sm btn-teal" onclick="updateAmbulance('${a.id}','en_route','flood')">Flood</button>
+                <button class="btn btn-sm btn-navy" onclick="updateAmbulance('${a.id}','en_route','landslide')">Landslide</button>
+              </div>
+            </div>`).join("") || `<div class="muted">No ambulance data provided.</div>`}</div>
+          </div>
+
+          <div class="panel" style="margin-top:12px;">
+            <div class="panel-head"><h2 class="panel-title">${ico("hospital")} Medical Supplies</h2><span class="muted">Merged from Medical Supplies</span></div>
+            <div class="sub-grid">${(h.supplies || []).map(s => `<div class="mini-card sev-${s.status === "adequate" ? "green" : "amber"}">
+              <div class="mini-top"><strong>${esc(fmtMaybe(s.item_name, "Supply item"))}</strong>${sevPill(`${fmtMaybe(s.quantity, "—")} ${fmtMaybe(s.unit, "")}`.trim())}</div>
+              <div class="muted">Hazard Scope: <strong>${esc(labelize(s.supported_hazard, "Not provided").toUpperCase())}</strong> · Exp: ${esc(fmtMaybe(s.expiry_date, "—"))}</div>
+            </div>`).join("") || `<div class="muted">No supply data provided.</div>`}</div>
+          </div>`;
         return;
       }
       if (activePage === "health_ambulances") {
@@ -944,10 +1804,19 @@ async function renderActivePage() {
       }
     }
 
-    // 7. MOTORCYCLE RIDER HOME (Section 9A — Mobile-First)
+    // 7. MOTORCYCLE RIDER HOME (Section 9A — Mobile-First, map first)
     if (activePage === "rider_home") {
       const [sum, alerts] = await Promise.all([api("/ops/role-summary"), api(`/alerts?lang=${lang}`)]);
       const st = localStorage.getItem("eg_rider_status") || "online";
+      const alertList = Array.isArray(alerts) ? alerts : [];
+      const activeAlerts = alertList.filter(a => {
+        const state = String(a.status || "active").toLowerCase();
+        return !a.acknowledged && !["expired", "resolved", "cancelled", "inactive", "draft"].includes(state);
+      });
+      const alertLevel = highestRiskLevel(activeAlerts);
+      const alertLabel = activeAlerts.length ? labelize(alertLevel, "Unknown") : "No active warnings";
+      const networkLevel = ["online", "available"].includes(st) ? "green" : (st === "offline" ? "red" : "amber");
+      const networkLabel = labelize(st, "Not provided");
       ws.innerHTML = `
         <div class="status-strip">
           <div style="display:flex;align-items:center;gap:10px;">${ico("crash", 28)}<strong>Rider Network Status</strong></div>
@@ -955,8 +1824,49 @@ async function renderActivePage() {
             ${["online", "available", "unavailable", "offline"].map(s => `<button class="toggle-pill ${st === s ? "active" : ""}" onclick="localStorage.setItem('eg_rider_status','${s}');renderActivePage()">${s.toUpperCase()}</button>`).join("")}
           </div>
         </div>
-        ${renderKpiStrip(sum.kpis)}
-        <div class="section-label">Quick Actions</div>
+
+        <div class="section-label">Rider Status</div>
+        <div class="grid-3">
+          <div id="rider-road-summary">${RiskCard({
+            title: "Road Status Now",
+            value: "Not provided",
+            statusLabel: "Not provided",
+            level: "unknown",
+            icon: "crash",
+            sub: "Awaiting road status from the existing map feed",
+            meta: "Road status placeholder until map data is available",
+            action: `<div class="ui-risk-placeholder muted">No road status field provided yet</div>`,
+          })}</div>
+          ${RiskCard({
+            title: "Nearby Warnings",
+            value: alertLabel,
+            statusLabel: activeAlerts.length ? labelize(alertLevel, "Unknown") : "Unknown",
+            level: alertLevel,
+            icon: "siren",
+            sub: `${activeAlerts.length} active warning${activeAlerts.length === 1 ? "" : "s"} · ${alertList.length} in feed`,
+            meta: `Updated ${esc(fmtMaybe(sum?.generated_at, "Update time not provided"))}`,
+            action: `<div class="ui-risk-actions">${StatusPill(activeAlerts.length ? labelize(alertLevel, "Unknown") : "Unknown", { tone: riskMeta(alertLevel).key, label: activeAlerts.length ? labelize(alertLevel, "Unknown") : "Unknown" })}<span class="muted">Colour paired with label</span></div>`,
+          })}
+          ${RiskCard({
+            title: "Rider Network",
+            value: networkLabel,
+            statusLabel: networkLabel,
+            level: networkLevel,
+            icon: "responder",
+            sub: "Local rider state — stored on this device",
+            meta: "Not a server availability API field",
+            action: `<div class="ui-risk-actions">${StatusPill(networkLabel, { tone: networkLevel, label: networkLabel })}<span class="muted">Colour paired with label</span></div>`,
+          })}
+        </div>
+
+        <div class="section-label" style="margin-top:12px;">Safe Routes Map</div>
+        <div class="panel">
+          <div class="panel-head"><h2 class="panel-title">${ico("map")} Road &amp; Hazard Map</h2>${mapControlsHtml()}</div>
+          ${mapLegendHtml()}
+          <div id="embed-map" class="map-box"></div>
+        </div>
+
+        <div class="section-label" style="margin-top:12px;">Quick Actions</div>
         <div class="quick-grid">
           <button class="quick-btn" onclick="quickReport('road_accident')">${ico("crash", 30)}<span>Crash</span></button>
           <button class="quick-btn" onclick="quickReport('flooding')">${ico("flood", 30)}<span>Flood</span></button>
@@ -964,14 +1874,34 @@ async function renderActivePage() {
           <button class="quick-btn" onclick="quickReport('sensor_fault')">${ico("sensor", 30)}<span>Sensor Fault</span></button>
           <button class="quick-btn qb-red" onclick="openSosModal()">${ico("sos", 30)}<span>SOS</span></button>
         </div>
-        <div class="panel">
+
+        <div class="section-label" style="margin-top:12px;">Role KPIs</div>
+        ${renderKpiStrip(sum.kpis)}
+
+        <div class="panel" style="margin-top:12px;">
+          <div class="panel-head"><h2 class="panel-title">${ico("crash")} Road Corridor Status</h2><span class="muted">From existing map feed</span></div>
+          <div id="rider-road-status" class="sub-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));">
+            <div class="ui-risk-placeholder muted">Road status not provided by the current API call.</div>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-top:12px;">
           <div class="panel-head"><h2 class="panel-title">${ico("siren")} Nearby Road &amp; Hazard Alerts</h2><button class="btn btn-sm" onclick="navigate('map')">Safe Routes Map</button></div>
-          <div class="sub-grid">${alerts.slice(0, 4).map(a => `<div class="mini-card sev-${bandKey(a.risk_level)}">
-            <div class="mini-top"><strong>${esc(a.title)}</strong>${sevPill(a.risk_level)}</div>
-            <div class="muted">${esc(a.instructions)}</div>
-            <div>${a.acknowledged ? sevPill("acknowledged") : `<button class="btn btn-sm" onclick="ackAlert('${a.id}')">Acknowledge</button>`}</div>
-          </div>`).join("") || "<div class='muted'>No nearby alerts.</div>"}</div>
+          <div class="sub-grid">${alertList.slice(0, 4).map(a => RiskCard({
+            title: fmtMaybe(a.title, "Untitled alert"),
+            value: riskMeta(a.risk_level).label,
+            statusLabel: riskMeta(a.risk_level).label,
+            level: a.risk_level || "unknown",
+            icon: "siren",
+            sub: fmtMaybe(a.message, "No message provided."),
+            meta: `${labelize(a.category, "Category")} · ${labelize(a.status, "Status")} · Issued ${fmtMaybe(a.issued_at, "—")}`,
+            action: `<div class="ui-risk-action-text"><strong>Action:</strong> ${esc(fmtMaybe(a.instructions, "Not provided by the API"))}</div>
+              <div class="ui-risk-actions">
+                ${a.acknowledged ? StatusPill("Acknowledged", { tone: "green", label: "Acknowledged" }) : `<button class="btn btn-sm" onclick="ackAlert('${a.id}')">Acknowledge</button>`}
+              </div>`,
+          })).join("") || `<div class="muted">No nearby alerts.</div>`}</div>
         </div>`;
+      setTimeout(() => mountMap("embed-map", null, renderRiderRoadStatus), 40);
       return;
     }
 
@@ -998,15 +1928,19 @@ async function renderActivePage() {
       ws.innerHTML = `<div class="${canPub ? "grid-12" : ""}">
         <div class="panel">
           <div class="panel-head"><h2 class="panel-title">${ico("siren")} Active Warnings &amp; Alerts</h2><span class="pill pill-green">Auto-Broadcast Active</span></div>
-          <div class="sub-grid">${alerts.map(a => `<div class="mini-card sev-${bandKey(a.risk_level)}">
-            <div class="mini-top"><strong>${esc(a.title)}</strong>${sevPill(a.risk_level)}</div>
-            <div class="muted">${esc(a.message)}</div>
-            <div style="font-size:12px;"><strong>Action:</strong> ${esc(a.instructions)}</div>
-            <div style="display:flex;gap:6px;margin-top:4px;">
-              ${a.acknowledged ? sevPill("acknowledged") : `<button class="btn btn-sm btn-teal" onclick="ackAlert('${a.id}')">Acknowledge</button>`}
-              ${canPub && a.status === "active" ? `<button class="btn btn-sm" onclick="expireAlert('${a.id}')">Expire</button>` : ""}
-            </div>
-          </div>`).join("") || "<div class='muted'>No active alerts.</div>"}</div>
+          <div class="sub-grid">${alerts.map(a => RiskCard({
+            title: fmtMaybe(a.title, "Untitled alert"),
+            value: labelize(a.risk_level, "Unknown"),
+            level: a.risk_level || "unknown",
+            icon: "siren",
+            sub: fmtMaybe(a.message, "No message provided."),
+            meta: `${labelize(a.category, "Category")} · ${labelize(a.status, "Status")} · Issued ${fmtMaybe(a.issued_at, "—")}`,
+            action: `<div class="ui-risk-action-text"><strong>Action:</strong> ${esc(fmtMaybe(a.instructions, "Not provided by the API"))}</div>
+              <div class="ui-risk-actions">
+                ${a.acknowledged ? StatusPill("Acknowledged", { tone: "green", label: "Acknowledged" }) : `<button class="btn btn-sm btn-teal" onclick="ackAlert('${a.id}')">Acknowledge</button>`}
+                ${canPub && a.status === "active" ? `<button class="btn btn-sm" onclick="expireAlert('${a.id}')">Expire</button>` : ""}
+              </div>`
+          })).join("") || "<div class='muted'>No active alerts.</div>"}</div>
         </div>
         ${canPub ? `<div class="panel">
           <div class="panel-head"><h2 class="panel-title">${ico("siren")} Authorized Warning Override</h2></div>
@@ -1039,26 +1973,78 @@ async function renderActivePage() {
     if (activePage === "ai_intel") {
       const [aiSt, flPreds, lsPreds] = await Promise.all([api("/hazards/ai-status"), api("/floods/predictions"), api("/landslides/predictions")]);
       const m = aiSt.models || {};
+      const validated = !!aiSt.is_scientifically_validated;
+      const modeLabel = validated ? "LIVE" : "SIMULATED";
+      const modeTone = validated ? "green" : "amber";
+      const valLabel = validated ? "Validated" : "Not Validated";
+      const valTone = validated ? "green" : "amber";
+      const pctVal = v => {
+        const n = Number(v);
+        if (!Number.isFinite(n)) return "Not provided";
+        return `${((n <= 1 ? n * 100 : n)).toFixed(1)}%`;
+      };
+      const metricOf = info => {
+        if (info?.val_color_band_accuracy != null) return { label: "Val band accuracy", value: info.val_color_band_accuracy };
+        if (info?.val_accuracy != null) return { label: "Val accuracy", value: info.val_accuracy };
+        return { label: "Metric not provided", value: null };
+      };
+      const baselineOf = info => {
+        const v = info?.baseline_accuracy ?? info?.baseline_score ?? info?.baseline ?? info?.physics_baseline_accuracy;
+        return Number.isFinite(Number(v)) ? Number(v) : null;
+      };
+      const modelDefs = [
+        { key: "flood", label: "Flood Peak AI", icon: "flood" },
+        { key: "landslide", label: "Landslide Slope AI", icon: "landslide" },
+        { key: "motorcycle_crash", label: "Boda Crash 2-Stage AI", icon: "crash" },
+      ];
+      const groups = modelDefs.map(d => {
+        const info = m[d.key] || {};
+        const met = metricOf(info);
+        return { label: d.label, metricLabel: met.label, modelValue: met.value, baselineValue: baselineOf(info) };
+      });
       ws.innerHTML = `
-        <div class="kpi-grid">
-          <div class="kpi-card sev-green"><div class="kpi-lbl">Flood Peak AI</div><div class="kpi-num">${((m.flood?.val_color_band_accuracy || 0.955) * 100).toFixed(1)}%</div><div class="kpi-sub">Val MAE: ${m.flood?.val_mae_m || 0.114} m</div></div>
-          <div class="kpi-card sev-green"><div class="kpi-lbl">Landslide Slope AI</div><div class="kpi-num">${((m.landslide?.val_accuracy || 0.955) * 100).toFixed(1)}%</div><div class="kpi-sub">Val F1: ${((m.landslide?.val_f1 || 0.96) * 100).toFixed(1)}%</div></div>
-          <div class="kpi-card sev-green"><div class="kpi-lbl">Boda Crash 2-Stage AI</div><div class="kpi-num">${((m.motorcycle_crash?.val_accuracy || 0.955) * 100).toFixed(1)}%</div><div class="kpi-sub">Val F1: ${((m.motorcycle_crash?.val_f1 || 0.963) * 100).toFixed(1)}%</div></div>
-          <div class="kpi-card"><div class="kpi-lbl">Model Bundle</div><div class="kpi-num" style="font-size:15px;">${esc(aiSt.version)}</div><div class="kpi-sub">Pending field pilot validation</div></div>
-        </div>
         <div class="panel">
-          <div class="panel-head"><h2 class="panel-title">${ico("sensor")} Prediction Records (Distinguished from Confirmed Incidents)</h2></div>
+          <div class="panel-head">
+            <h2 class="panel-title">${ico("sensor")} AI Model Provenance</h2>
+            <div class="chip-row">
+              ${StatusPill(modeLabel, { tone: modeTone, label: modeLabel })}
+              ${StatusPill(valLabel, { tone: valTone, label: valLabel })}
+            </div>
+          </div>
+          <div class="muted">Bundle ${esc(fmtMaybe(aiSt.version, "Not provided"))} · Trained ${esc(fmtMaybe(aiSt.trained_at, "Not provided"))} · ${esc(fmtMaybe(aiSt.dataset_provenance, "Provenance not provided"))}</div>
+          <div class="grid-3" style="margin-top:10px;">
+            ${modelDefs.map(d => {
+              const info = m[d.key] || {};
+              const met = metricOf(info);
+              const base = baselineOf(info);
+              return `<div class="mini-card sev-${valTone}">
+                <div class="mini-top"><strong>${esc(d.label)}</strong>${StatusPill(valLabel, { tone: valTone, label: valLabel })}</div>
+                <div class="muted">${esc(met.label)}: <strong>${esc(pctVal(met.value))}</strong></div>
+                <div class="muted">Baseline: <strong>${base == null ? "Not provided" : esc(pctVal(base))}</strong></div>
+                <div class="muted" style="font-size:11px;">${esc(fmtMaybe(info.val_mae_m != null ? `Val MAE ${info.val_mae_m} m` : (info.val_f1 != null ? `Val F1 ${pctVal(info.val_f1)}` : "No secondary metric provided")))}</div>
+              </div>`;
+            }).join("")}
+          </div>
+        </div>
+
+        <div class="panel" style="margin-top:12px;">
+          <div class="panel-head"><h2 class="panel-title">${ico("admin")} Model vs Baseline</h2><span class="muted">Validation metrics from API</span></div>
+          ${ModelBaselineChart({ groups, note: "Baseline values not provided by current API calls" })}
+        </div>
+
+        <div class="panel" style="margin-top:12px;">
+          <div class="panel-head"><h2 class="panel-title">${ico("sensor")} Prediction Records (Distinguished from Confirmed Incidents)</h2><span class="muted">${esc(fmtMaybe((aiSt.active_hazards || []).join(", "), "Active hazards not provided"))}</span></div>
           <div class="table-wrap"><table>
             <thead><tr><th>Hazard</th><th>Location</th><th>Predicted Risk</th><th>Peak / Metric</th><th>Confidence</th><th>Horizon</th><th>Freshness</th></tr></thead>
-            <tbody>${flPreds.concat(lsPreds).slice(0, 12).map(p => `<tr>
-              <td><strong>${esc(p.hazard_type)}</strong></td>
-              <td>${esc(p.location_name)}</td>
+            <tbody>${(flPreds || []).concat(lsPreds || []).slice(0, 12).map(p => `<tr>
+              <td><strong>${esc(fmtMaybe(p.hazard_type, "Not provided"))}</strong></td>
+              <td>${esc(fmtMaybe(p.location_name, "Not provided"))}</td>
               <td>${sevPill(p.risk_level)}</td>
-              <td>${p.predicted_peak_value ?? "—"} ${esc(p.predicted_peak_unit || "")}</td>
+              <td>${esc(fmtMaybe(p.predicted_peak_value, "—"))} ${esc(fmtMaybe(p.predicted_peak_unit, ""))}</td>
               <td>${p.confidence_interval ? `${Math.round(p.confidence_interval[0] * 100)}–${Math.round(p.confidence_interval[1] * 100)}%` : "—"}</td>
-              <td>${p.forecast_horizon_hours || "—"}h</td>
+              <td>${esc(fmtMaybe(p.forecast_horizon_hours, "—"))}h</td>
               <td>${sevPill(p.data_status)}</td>
-            </tr>`).join("")}</tbody>
+            </tr>`).join("") || `<tr><td colspan="7" class="muted">No prediction records provided.</td></tr>`}</tbody>
           </table></div>
         </div>`;
       return;
@@ -1150,7 +2136,14 @@ async function renderActivePage() {
 
     if (activePage === "simulator") {
       const saved = await api("/ops/simulations");
-      ws.innerHTML = `<div class="grid-12">
+      ws.innerHTML = `<div class="drill-banner" role="status">
+        <div class="drill-icon">${ico("siren", 28)}</div>
+        <div class="drill-body">
+          <div class="drill-title"><strong>DRILL MODE — SIMULATED ONLY</strong>${StatusPill("Simulated", { tone: "amber", label: "Simulated" })}</div>
+          <div class="muted">Exercise data is for training and comparison only. No live warning is broadcast from this page.</div>
+        </div>
+      </div>
+      <div class="grid-12">
         <div class="panel">
           <div class="panel-head"><h2 class="panel-title">${ico("admin")} Parameterized Disaster Simulator</h2><span class="pill pill-slate">SIMULATED ONLY</span></div>
           <form onsubmit="runParamSim(event)">
@@ -1384,10 +2377,23 @@ async function renderActivePage() {
       const facs = await api("/facilities");
       ws.innerHTML = `<div class="panel">
         <div class="panel-head"><h2 class="panel-title">${ico("shelter")} Safe Locations — Hospitals, Shelters &amp; Police</h2></div>
-        <div class="sub-grid">${facs.map(f => `<div class="mini-card sev-green">
-          <div class="mini-top"><strong>${esc(f.name)}</strong>${sevPill(f.availability_status)}</div>
-          <div class="muted">${esc(f.facility_type.replace(/_/g, " "))} · ${f.emergency_beds_available != null ? `${f.emergency_beds_available} ER beds` : (f.capacity ? `${f.current_occupancy}/${f.capacity} shelter` : "Active")}</div>
-        </div>`).join("")}</div>
+        <div class="sub-grid">${facs.map(f => {
+          const isShelter = f.facility_type === "evacuation_centre";
+          const hasCapacity = isShelter && Number.isFinite(Number(f.capacity)) && Number(f.capacity) > 0;
+          const bedNote = !isShelter && f.emergency_beds_available != null ? `${f.emergency_beds_available} ER beds available` : "";
+          const detail = [labelize(f.facility_type, "Facility"), bedNote || fmtMaybe(f.address, "Address not provided"), f.distance_km != null ? `${f.distance_km} km away` : ""].filter(Boolean).join(" · ");
+          return RiskCard({
+            title: fmtMaybe(f.name, "Safe location"),
+            value: labelize(f.availability_status, "Status unavailable"),
+            level: f.availability_status || "unknown",
+            icon: isShelter ? "shelter" : "hospital",
+            sub: detail,
+            meta: `Contact: ${fmtMaybe(f.contact_phone, "Not provided")}`,
+            action: hasCapacity
+              ? CapacityBar({ label: "Shelter capacity", used: f.current_occupancy, total: f.capacity, level: statusMeta(f.availability_status).key })
+              : `<div class="ui-risk-placeholder muted">Capacity data not provided by the API</div>`
+          });
+        }).join("") || "<div class='muted'>No safe locations available.</div>"}</div>
       </div>`;
       return;
     }
